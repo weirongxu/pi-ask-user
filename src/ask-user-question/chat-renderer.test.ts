@@ -266,7 +266,7 @@ describe('renderCall lastComponent reuse', () => {
     return ctx
   }
 
-  const tool = createAskUserTool(() => undefined)
+  const tool = createAskUserTool()
   const { renderCall } = tool
   if (!renderCall) throw new Error('renderCall is not defined')
   type Ctx = Parameters<NonNullable<typeof tool.renderCall>>[2]

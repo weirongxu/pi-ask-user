@@ -4,7 +4,7 @@ import { Text } from '@earendil-works/pi-tui'
 import { Value } from 'typebox/value'
 
 import { AskCallComponent, AskResultComponent } from './chat-renderer.js'
-import type { Owner } from './owner.js'
+import { getOwner } from './owner.js'
 import {
   MAX_OPTIONS,
   MAX_QUESTIONS,
@@ -41,7 +41,7 @@ function toToolResult(result: Result | null): AgentToolResult<AskDetails> {
   }
 }
 
-export function createAskUserTool(getOwner: () => Owner | undefined) {
+export function createAskUserTool() {
   return defineTool<typeof QuestionParamsSchema, AskDetails>({
     name: 'ask_user_question',
     label: 'AskUserQuestion',

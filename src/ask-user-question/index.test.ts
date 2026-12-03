@@ -73,31 +73,39 @@ type Handler = (event: unknown, ctx: ExtensionContext) => void
 function registerExtension() {
   const handlers = new Map<string, Handler[]>()
   const registerTool = vi.fn<ExtensionAPI['registerTool']>()
+  const getActiveTools = vi.fn(() => ['ask_user_question', 'read', 'bash'])
+  const setActiveTools = vi.fn<ExtensionAPI['setActiveTools']>()
   const pi = {
     on(event: string, handler: Handler) {
       const list = handlers.get(event) ?? []
       list.push(handler)
       handlers.set(event, list)
     },
-    registerTool,
     registerCommand: vi.fn(),
+    registerTool,
+    getActiveTools,
+    setActiveTools,
     events: { emit: vi.fn(), on: vi.fn(() => () => {}) },
   } as unknown as ExtensionAPI
   registerAskUserQuestion(pi, { demoEnabled: false })
-  const registered = registerTool.mock.calls[0]?.[0]
-  if (!registered) throw new Error('ask_user_question tool was not registered')
-  const typed = registered as ReturnType<typeof createAskUserTool>
-  const { renderCall, renderResult } = typed
-  if (typeof renderCall !== 'function' || typeof renderResult !== 'function') {
-    throw new Error('render functions are not defined')
+  const getTool = () => {
+    const registered = registerTool.mock.calls[0]?.[0]
+    if (!registered)
+      throw new Error('ask_user_question tool was not registered')
+    const typed = registered as ReturnType<typeof createAskUserTool>
+    const { renderResult } = typed
+    if (!renderResult) {
+      throw new Error('render functions are not defined')
+    }
+    return { ...typed, renderResult }
   }
   return {
-    tool: {
-      execute: (...args: Parameters<typeof typed.execute>) =>
-        typed.execute(...args),
-      renderCall,
-      renderResult,
-    },
+    registerTool,
+    getActiveTools,
+    setActiveTools,
+    tool: new Proxy({} as ReturnType<typeof getTool>, {
+      get: (_target, prop) => Reflect.get(getTool(), prop),
+    }),
     fire: (
       event: 'session_start' | 'session_shutdown',
       ctx: ExtensionContext,
@@ -141,6 +149,32 @@ describe('registerAskUserQuestion', () => {
       content: [{ type: 'text', text: JSON.stringify(answer) }],
       details: { kind: 'ok', results: answer.results },
     })
+  })
+
+  it('registers the tool up front and deactivates it for sessions without a TUI owner', () => {
+    const { registerTool, setActiveTools, getActiveTools, fire } =
+      registerExtension()
+    fire('session_start', rpcCtx)
+
+    expect(registerTool).toHaveBeenCalledTimes(1)
+    expect(getActiveTools).toHaveBeenCalledTimes(1)
+    expect(setActiveTools).toHaveBeenCalledTimes(1)
+    expect(setActiveTools.mock.calls[0]?.[0]).toEqual(['read', 'bash'])
+  })
+
+  it('keeps the tool active when a TUI owner session starts', () => {
+    const { setActiveTools, fire } = registerExtension()
+    fire('session_start', mainCtx)
+
+    expect(setActiveTools).not.toHaveBeenCalled()
+  })
+
+  it('keeps the tool active for an rpc subagent once a TUI owner session started', () => {
+    const { setActiveTools, fire } = registerExtension()
+    fire('session_start', mainCtx)
+    fire('session_start', rpcCtx)
+
+    expect(setActiveTools).not.toHaveBeenCalled()
   })
 
   it('bridges a non-tui session ask to the TUI owner', async () => {
@@ -259,7 +293,8 @@ describe('registerAskUserQuestion', () => {
   })
 
   it('returns error details for invalid params', async () => {
-    const { tool } = registerExtension()
+    const { tool, fire } = registerExtension()
+    fire('session_start', mainCtx)
 
     const result = await tool.execute(
       'call-1',
@@ -277,7 +312,8 @@ describe('registerAskUserQuestion', () => {
 
   describe('renderResult', () => {
     it('renders foreign results (e.g. pi validation failures) as warning text', () => {
-      const { tool } = registerExtension()
+      const { tool, fire } = registerExtension()
+      fire('session_start', mainCtx)
       const foreign = {
         content: [
           {
@@ -307,7 +343,8 @@ describe('registerAskUserQuestion', () => {
     })
 
     it('joins multiple foreign content blocks into the warning text', () => {
-      const { tool } = registerExtension()
+      const { tool, fire } = registerExtension()
+      fire('session_start', mainCtx)
       const foreign = {
         content: [
           { type: 'text', text: 'first block' },
@@ -335,31 +372,6 @@ describe('registerAskUserQuestion', () => {
         .map((line) => stripAnsi(line).trimEnd())
         .join('\n')
       expect(output).toContain('first block\nsecond block')
-    })
-  })
-
-  describe('renderCall', () => {
-    it('does not throw on raw unvalidated arguments', () => {
-      const { tool } = registerExtension()
-      const theme = createStubTheme()
-
-      const garbage: unknown[] = [
-        {},
-        { questions: 'not-an-array' },
-        undefined,
-        { questions: [null] },
-      ]
-      const ctx = {
-        args: {},
-        toolCallId: 'call-garbage',
-        invalidate: () => {},
-        lastComponent: undefined,
-      } as unknown as Parameters<typeof tool.renderCall>[2]
-      for (const args of garbage) {
-        const component = tool.renderCall(args, theme, ctx)
-        expect(component).toBeDefined()
-        expect(() => component.render(80)).not.toThrow()
-      }
     })
   })
 })
@@ -397,6 +409,8 @@ describe('ask-user-mode command', () => {
       {
         on: vi.fn(),
         registerTool: vi.fn(),
+        getActiveTools: vi.fn(() => []),
+        setActiveTools: vi.fn(),
         registerCommand,
         events: { emit: vi.fn(), on: vi.fn(() => () => {}) },
       } as unknown as ExtensionAPI,

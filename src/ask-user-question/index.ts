@@ -10,19 +10,23 @@ export function registerAskUserQuestion(
   pi: ExtensionAPI,
   options: { demoEnabled: boolean },
 ): void {
+  const tool = createAskUserTool()
+  pi.registerTool(tool)
   pi.on('session_start', (_event, ctx) => {
     if (isTuiOwnerSession(ctx)) setOwner(createOwner(pi, ctx))
     if (!getConfigurationState().valid) {
       ctx.ui.notify('ask-user.json is invalid, fallback to defaults', 'warning')
     }
+    if (getOwner()) return
+    const active = pi.getActiveTools()
+    const filtered = active.filter((name) => name !== tool.name)
+    if (filtered.length !== active.length) pi.setActiveTools(filtered)
   })
   pi.on('session_shutdown', (_event, ctx) => {
     if (getOwner()?.sessionId === ctx.sessionManager.getSessionId()) {
       setOwner(undefined)
     }
   })
-  pi.registerTool(createAskUserTool(getOwner))
-
   registerAskModeCommand(pi)
   if (options.demoEnabled) registerAskDemoCommand(pi)
 }

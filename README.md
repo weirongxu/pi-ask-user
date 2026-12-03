@@ -20,7 +20,7 @@ pi install .
 
 ## Subagent support
 
-Subagent sessions can use `ask_user_question` too. Main and subagent sessions share one extension module instance, and only the real TUI session (`ctx.mode === 'tui' && ctx.hasUI`) registers as the owner; non-TUI sessions (rpc/print) never steal ownership. When a subagent asks, the tool call blocks while the question UI is rendered in the main TUI session, and the answer is returned to the subagent as the tool result (a "cancelled" result if the user cancels). Asks originating from a subagent are labelled with a `subagent` badge in the questionnaire UI.
+Subagent sessions can use `ask_user_question` too. Main and subagent sessions share one extension module instance, and only the real TUI session (`ctx.mode === 'tui' && ctx.hasUI`) registers as the owner. The tool is always registered, but sessions without an owner deactivate it via `setActiveTools`, so the model cannot see or call it in standalone rpc/print sessions. Sessions with a TUI owner (the TUI itself, or an in-process subagent whose main TUI session already registered as owner) keep the tool active. When a subagent asks, the tool call blocks while the question UI is rendered in the main TUI session, and the answer is returned to the subagent as the tool result (a "cancelled" result if the user cancels). If the owner session closes mid-conversation and a subagent still calls the tool, the call fails with a "requires a TUI coordinator session" error. Asks originating from a subagent are labelled with a `subagent` badge in the questionnaire UI.
 
 ## Public event contract
 
