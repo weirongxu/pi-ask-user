@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -9,6 +11,12 @@ import type { AskUserRenderMode } from '../config.js'
 import type { QuestionParamsSchema, Result } from '../schema.js'
 import { createQuestionnaireState } from '../state.js'
 import { QuestionnaireComponent } from './component.js'
+import {
+  INLINE_ENTRY_CUSTOM_TYPE,
+  clearLiveInlineComponent,
+  createInlineForwarder,
+  setLiveInlineComponent,
+} from './inline.js'
 
 const WIDGET_KEY = 'pi-ask-user'
 
@@ -32,10 +40,12 @@ export async function runQuestionnaire({
   mode,
   params,
   subagent,
+  pi,
 }: QuestionnaireArgs & {
   events: ExtensionAPI['events']
   id: string
   mode: AskUserRenderMode
+  pi: ExtensionAPI
 }): Promise<Result | null> {
   try {
     events.emit(EVENT_KEY_UI_START, { id })
@@ -43,7 +53,7 @@ export async function runQuestionnaire({
     // Swallow: failing to announce UI start must not break the question flow.
   }
   try {
-    return await runMode({ ctx, events, mode, params, subagent })
+    return await runMode({ ctx, events, mode, params, subagent, pi })
   } finally {
     try {
       events.emit(EVENT_KEY_UI_END, { id })
@@ -59,26 +69,102 @@ async function runMode({
   mode,
   params,
   subagent,
+  pi,
 }: QuestionnaireArgs & {
   events: ExtensionAPI['events']
   mode: AskUserRenderMode
+  pi: ExtensionAPI
 }): Promise<Result | null> {
-  if (mode === 'widget')
-    return await runWidget({ ctx, events, params, subagent })
-  return await runCustom({ ctx, params, subagent, overlay: mode === 'overlay' })
+  switch (mode) {
+    case 'widget':
+      return await runWidget({ ctx, events, params, subagent })
+    case 'inline':
+      return await runInline({ ctx, events, params, subagent, pi })
+    case 'overlay':
+      return await runOverlay({ ctx, params, subagent })
+    case 'custom':
+      return await runCustom({ ctx, params, subagent })
+  }
 }
 
-function runCustom({
+async function runInline({
   ctx,
+  events,
   params,
   subagent,
-  overlay,
-}: QuestionnaireArgs & { overlay: boolean }) {
+  pi,
+}: QuestionnaireArgs & {
+  events: ExtensionAPI['events']
+  pi: ExtensionAPI
+}): Promise<Result | null> {
+  const { promise: aborted, resolve } = Promise.withResolvers<Result | null>()
+  const askId = randomUUID()
+  let finishWrapper: ((r: Result | null) => void) | undefined
+  let requestRender = () => {}
+  const offShutdown = events.on('session_shutdown', () => {
+    finishWrapper?.(null)
+    resolve(null)
+  })
+  try {
+    const mounted = ctx.ui.custom<Result | null>(
+      (tui, theme, _kb, done) => {
+        finishWrapper = done
+        const component = renderQuestionnaire({
+          onFinish: done,
+          params,
+          theme,
+          tui,
+          subagent,
+        })
+        setLiveInlineComponent(askId, component)
+        requestRender = () => {
+          tui.invalidate()
+        }
+        return createInlineForwarder()
+      },
+      { overlay: false },
+    )
+    // The factory runs synchronously inside custom(); appending before the
+    // slot mount would make the host drop the entry (!hasContent()).
+    pi.appendEntry(INLINE_ENTRY_CUSTOM_TYPE, { params, askId })
+    requestRender()
+    return await Promise.race([mounted, aborted])
+  } finally {
+    offShutdown()
+    clearLiveInlineComponent()
+    requestRender()
+  }
+}
+
+function runCustom({ ctx, params, subagent }: QuestionnaireArgs) {
   return ctx.ui.custom<Result | null>(
     (tui, theme, _kb, done) =>
       renderQuestionnaire({ onFinish: done, params, theme, tui, subagent }),
-    { overlay },
+    { overlay: false },
   )
+}
+
+// The blank dialog claims the editor slot (clearing the editor area, matching
+// inline) while the real questionnaire floats above it; releasing it restores
+// the editor.
+async function runOverlay({ ctx, params, subagent }: QuestionnaireArgs) {
+  let releaseSlot: ((r: null) => void) | undefined
+  void ctx.ui.custom(
+    (_tui, _theme, _kb, done) => {
+      releaseSlot = done
+      return { render: () => [], invalidate: () => {} }
+    },
+    { overlay: false },
+  )
+  try {
+    return await ctx.ui.custom<Result | null>(
+      (tui, theme, _kb, done) =>
+        renderQuestionnaire({ onFinish: done, params, theme, tui, subagent }),
+      { overlay: true },
+    )
+  } finally {
+    releaseSlot?.(null)
+  }
 }
 
 async function runWidget({
@@ -102,12 +188,9 @@ async function runWidget({
           finishWrapper = done
           return mountWidget({ ctx, done, params, subagent })
         },
-        {
-          // Overlay wrapper: pi-tui's overlay stack survives editorContainer.clear(),
-          // unlike non-overlay custom wrappers which get silently evicted by any
-          // later UI pushed into the editor container.
-          overlay: true,
-        },
+        // The blank slot component clears the editor area while the real UI
+        // lives in the widget above the editor.
+        { overlay: false },
       ),
       aborted,
     ])

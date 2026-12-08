@@ -11,6 +11,7 @@ const configSchema = Type.Object({
       Type.Literal('widget'),
       Type.Literal('custom'),
       Type.Literal('overlay'),
+      Type.Literal('inline'),
     ]),
   ),
 })
@@ -30,7 +31,7 @@ type ConfigurationState = {
 }
 
 const defaultConfiguration: AskUserConfiguration = Object.freeze({
-  mode: 'custom',
+  mode: 'inline',
 })
 
 const configPath = join(getAgentDir(), 'ask-user.json')
@@ -44,7 +45,9 @@ function loadConfiguration(): ConfigurationState {
     const value: unknown = JSON.parse(raw)
     if (!Check(stateSchema, value)) throw new Error('invalid config state')
     return {
-      configuration: { mode: value.configuration.mode ?? 'widget' },
+      configuration: {
+        mode: value.configuration.mode ?? defaultConfiguration.mode,
+      },
       valid: value.valid,
     }
   } catch {
@@ -58,7 +61,12 @@ export function getConfigurationState(): ConfigurationState {
   return state
 }
 
-export const RENDER_MODE_ORDER = ['widget', 'custom', 'overlay'] as const
+export const RENDER_MODE_ORDER: readonly AskUserRenderMode[] = [
+  'widget',
+  'custom',
+  'overlay',
+  'inline',
+]
 
 function commitRenderMode(nextMode: AskUserRenderMode): AskUserRenderMode {
   const previous = { ...state }
@@ -77,7 +85,9 @@ function commitRenderMode(nextMode: AskUserRenderMode): AskUserRenderMode {
 export function toggleRenderMode(): AskUserRenderMode {
   const currentIndex = RENDER_MODE_ORDER.indexOf(state.configuration.mode)
   const nextIndex = (currentIndex + 1) % RENDER_MODE_ORDER.length
-  return commitRenderMode(RENDER_MODE_ORDER[nextIndex] ?? 'widget')
+  return commitRenderMode(
+    RENDER_MODE_ORDER[nextIndex] ?? defaultConfiguration.mode,
+  )
 }
 
 export function setRenderMode(mode: AskUserRenderMode): AskUserRenderMode {

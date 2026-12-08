@@ -55,6 +55,7 @@ export function createOwner(pi: ExtensionAPI, ctx: ExtensionContext): Owner {
         id,
         mode: getConfigurationState().configuration.mode,
         params,
+        pi,
         subagent: opts.subagent,
       })
     } finally {

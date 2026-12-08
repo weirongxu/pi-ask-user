@@ -316,6 +316,7 @@ Changes remain in the current branch for later consideration.
 async function runAskUserDemo(
   ctx: ExtensionCommandContext,
   events: ExtensionAPI['events'],
+  pi: ExtensionAPI,
   subagent: boolean,
 ): Promise<void> {
   const result = await runQuestionnaire({
@@ -324,13 +325,14 @@ async function runAskUserDemo(
     id: 'ask-user-demo',
     params: DEMO_PARAMS,
     mode: getConfigurationState().configuration.mode,
+    pi,
     subagent,
   })
 
   if (result) {
-    ctx.ui.notify(`用户选择了: ${JSON.stringify(result)}`, 'info')
+    ctx.ui.notify(`Answered: ${JSON.stringify(result)}`, 'info')
   } else {
-    ctx.ui.notify('用户取消了操作', 'warning')
+    ctx.ui.notify('Ask cancelled', 'warning')
   }
 }
 
@@ -346,6 +348,7 @@ export function registerAskDemoCommand(pi: ExtensionAPI): void {
       await runAskUserDemo(
         ctx,
         pi.events,
+        pi,
         args.trim().toLowerCase() === 'subagent',
       )
     },

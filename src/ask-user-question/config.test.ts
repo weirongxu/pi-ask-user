@@ -38,21 +38,65 @@ async function writeRaw(content: string): Promise<string> {
   return path
 }
 
-describe('module-load read', () => {
-  it('uses default custom when the file is missing', async () => {
+describe('inline mode', () => {
+  it('defaults to inline when the file is missing', async () => {
     const config = await loadConfig()
     expect(config.getConfigurationState()).toEqual({
-      configuration: { mode: 'custom' },
+      configuration: { mode: 'inline' },
       valid: true,
     })
   })
 
-  it('uses default widget when the mode field is missing', async () => {
+  it('falls back to inline when the mode field is missing', async () => {
     await loadConfig()
     await writeRaw(JSON.stringify({ configuration: {}, valid: true }))
     const config = await loadConfig()
     expect(config.getConfigurationState()).toEqual({
-      configuration: { mode: 'widget' },
+      configuration: { mode: 'inline' },
+      valid: true,
+    })
+  })
+
+  it('reads mode inline', async () => {
+    await loadConfig()
+    await writeRaw(
+      JSON.stringify({ configuration: { mode: 'inline' }, valid: true }),
+    )
+    const config = await loadConfig()
+    expect(config.getConfigurationState()).toEqual({
+      configuration: { mode: 'inline' },
+      valid: true,
+    })
+  })
+
+  it('cycles through inline in RENDER_MODE_ORDER', async () => {
+    const config = await loadConfig()
+    expect(config.setRenderMode('overlay')).toBe('overlay')
+    expect(config.toggleRenderMode()).toBe('inline')
+    expect(config.toggleRenderMode()).toBe('widget')
+    expect(config.setRenderMode('inline')).toBe('inline')
+    expect(config.getConfigurationState()).toEqual({
+      configuration: { mode: 'inline' },
+      valid: true,
+    })
+  })
+})
+
+describe('module-load read', () => {
+  it('uses default inline when the file is missing', async () => {
+    const config = await loadConfig()
+    expect(config.getConfigurationState()).toEqual({
+      configuration: { mode: 'inline' },
+      valid: true,
+    })
+  })
+
+  it('uses default inline when the mode field is missing', async () => {
+    await loadConfig()
+    await writeRaw(JSON.stringify({ configuration: {}, valid: true }))
+    const config = await loadConfig()
+    expect(config.getConfigurationState()).toEqual({
+      configuration: { mode: 'inline' },
       valid: true,
     })
   })
@@ -89,7 +133,7 @@ describe('invalid fallback', () => {
     const path = await writeRaw(broken)
     const config = await loadConfig()
     expect(config.getConfigurationState()).toEqual({
-      configuration: { mode: 'custom' },
+      configuration: { mode: 'inline' },
       valid: false,
     })
     expect(await readFile(path, 'utf8')).toBe(broken)
@@ -104,7 +148,7 @@ describe('invalid fallback', () => {
     const path = await writeRaw(broken)
     const config = await loadConfig()
     expect(config.getConfigurationState()).toEqual({
-      configuration: { mode: 'custom' },
+      configuration: { mode: 'inline' },
       valid: false,
     })
     expect(await readFile(path, 'utf8')).toBe(broken)
@@ -116,7 +160,7 @@ describe('invalid fallback', () => {
     await writeRaw(legacy)
     const config = await loadConfig()
     expect(config.getConfigurationState()).toEqual({
-      configuration: { mode: 'custom' },
+      configuration: { mode: 'inline' },
       valid: false,
     })
     if (!agentDir) throw new Error('config module not loaded')
@@ -125,19 +169,14 @@ describe('invalid fallback', () => {
 })
 
 describe('toggleRenderMode persistence', () => {
-  it('cycles custom -> overlay -> widget -> custom, persisting each step', async () => {
+  it('cycles widget -> custom -> overlay -> inline -> widget, persisting each step', async () => {
     await loadConfig()
     await writeRaw('{oops')
     const config = await loadConfig()
     expect(config.getConfigurationState()).toEqual({
-      configuration: { mode: 'custom' },
+      configuration: { mode: 'inline' },
       valid: false,
     })
-    expect(config.toggleRenderMode()).toBe('overlay')
-    if (!agentDir) throw new Error('config module not loaded')
-    expect(
-      JSON.parse(await readFile(join(agentDir, 'ask-user.json'), 'utf8')),
-    ).toEqual({ configuration: { mode: 'overlay' }, valid: true })
     expect(config.toggleRenderMode()).toBe('widget')
     if (!agentDir) throw new Error('config module not loaded')
     expect(
@@ -148,12 +187,22 @@ describe('toggleRenderMode persistence', () => {
     expect(
       JSON.parse(await readFile(join(agentDir, 'ask-user.json'), 'utf8')),
     ).toEqual({ configuration: { mode: 'custom' }, valid: true })
+    expect(config.toggleRenderMode()).toBe('overlay')
+    if (!agentDir) throw new Error('config module not loaded')
+    expect(
+      JSON.parse(await readFile(join(agentDir, 'ask-user.json'), 'utf8')),
+    ).toEqual({ configuration: { mode: 'overlay' }, valid: true })
+    expect(config.toggleRenderMode()).toBe('inline')
+    if (!agentDir) throw new Error('config module not loaded')
+    expect(
+      JSON.parse(await readFile(join(agentDir, 'ask-user.json'), 'utf8')),
+    ).toEqual({ configuration: { mode: 'inline' }, valid: true })
     const reloaded = await loadConfig()
     expect(reloaded.getConfigurationState()).toEqual({
-      configuration: { mode: 'custom' },
+      configuration: { mode: 'inline' },
       valid: true,
     })
-    expect(reloaded.toggleRenderMode()).toBe('overlay')
+    expect(reloaded.toggleRenderMode()).toBe('widget')
   })
 
   it('creates the agent dir recursively when missing', async () => {
@@ -161,10 +210,10 @@ describe('toggleRenderMode persistence', () => {
     if (!agentDir) throw new Error('config module not loaded')
     const nested = join(agentDir, 'nested', 'agent')
     const config = await loadConfig(nested)
-    expect(config.toggleRenderMode()).toBe('overlay')
+    expect(config.toggleRenderMode()).toBe('widget')
     expect(
       JSON.parse(await readFile(join(nested, 'ask-user.json'), 'utf8')),
-    ).toEqual({ configuration: { mode: 'overlay' }, valid: true })
+    ).toEqual({ configuration: { mode: 'widget' }, valid: true })
   })
 
   it('honors a stored valid: false flag', async () => {
@@ -185,12 +234,12 @@ describe('toggleRenderMode persistence', () => {
     writeFileSync(blocked, '', 'utf8')
     const config = await loadConfig(blocked)
     expect(config.getConfigurationState()).toEqual({
-      configuration: { mode: 'custom' },
+      configuration: { mode: 'inline' },
       valid: true,
     })
     expect(() => config.toggleRenderMode()).toThrow()
     expect(config.getConfigurationState()).toEqual({
-      configuration: { mode: 'custom' },
+      configuration: { mode: 'inline' },
       valid: true,
     })
   })

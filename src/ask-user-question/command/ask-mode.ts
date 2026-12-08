@@ -19,7 +19,8 @@ function errorMessage(error: unknown): string {
 
 export function registerAskModeCommand(pi: ExtensionAPI): void {
   pi.registerCommand('ask-user-mode', {
-    description: 'Cycle ask_user_question render mode (widget/custom/overlay)',
+    description:
+      'Cycle ask_user_question render mode (widget/custom/overlay/inline)',
     getArgumentCompletions: (prefix) => {
       const typed = prefix.trim().toLowerCase()
       return RENDER_MODE_ORDER.filter((mode) => mode.startsWith(typed)).map(

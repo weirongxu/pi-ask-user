@@ -5,6 +5,7 @@ import { registerAskModeCommand } from './command/ask-mode.js'
 import { getConfigurationState } from './config.js'
 import { createOwner, getOwner, isTuiOwnerSession, setOwner } from './owner.js'
 import { createAskUserTool } from './tool.js'
+import { registerInlineEntryRenderer } from './ui/inline.js'
 
 export function registerAskUserQuestion(
   pi: ExtensionAPI,
@@ -12,6 +13,7 @@ export function registerAskUserQuestion(
 ): void {
   const tool = createAskUserTool()
   pi.registerTool(tool)
+  registerInlineEntryRenderer(pi)
   pi.on('session_start', (_event, ctx) => {
     if (isTuiOwnerSession(ctx)) setOwner(createOwner(pi, ctx))
     if (!getConfigurationState().valid) {

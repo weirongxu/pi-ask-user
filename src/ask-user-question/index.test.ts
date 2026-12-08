@@ -83,6 +83,7 @@ function registerExtension() {
     },
     registerCommand: vi.fn(),
     registerTool,
+    registerEntryRenderer: vi.fn(),
     getActiveTools,
     setActiveTools,
     events: { emit: vi.fn(), on: vi.fn(() => () => {}) },
@@ -409,6 +410,7 @@ describe('ask-user-mode command', () => {
       {
         on: vi.fn(),
         registerTool: vi.fn(),
+        registerEntryRenderer: vi.fn(),
         getActiveTools: vi.fn(() => []),
         setActiveTools: vi.fn(),
         registerCommand,
@@ -439,9 +441,9 @@ describe('ask-user-mode command', () => {
 
     await handler('', ctx)
 
-    expect(notify).toHaveBeenCalledWith('ask-user mode: overlay', 'info')
+    expect(notify).toHaveBeenCalledWith('ask-user mode: widget', 'info')
     const state = JSON.parse(readFileSync(join(dir, 'ask-user.json'), 'utf8'))
-    expect(state.configuration.mode).toBe('overlay')
+    expect(state.configuration.mode).toBe('widget')
   })
 
   it('warns and does not toggle in a non-TUI session', async () => {
@@ -494,6 +496,7 @@ describe('ask-user-mode command', () => {
       { value: 'widget', label: 'widget' },
       { value: 'custom', label: 'custom' },
       { value: 'overlay', label: 'overlay' },
+      { value: 'inline', label: 'inline' },
     ])
     expect(getArgumentCompletions('  O')).toEqual([
       { value: 'overlay', label: 'overlay' },
