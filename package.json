@@ -1,6 +1,6 @@
 {
   "name": "@raidou/pi-ask-user",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Ask-user-question tool for pi: lets the agent present multiple-choice questions to the user.",
   "keywords": [
     "ask-user",
