@@ -6,6 +6,7 @@ import { type QuestionnaireState, createQuestionnaireState } from '../state.js'
 import { QuestionnaireComponent } from './component.js'
 import { QuestionnaireInputHandler } from './input.js'
 import { QuestionnairePreviewPane } from './preview-pane.js'
+import { QuestionPaneComponent } from './question-pane.js'
 import { createStubTheme } from './test-theme.js'
 
 const stubTerminal = (): Terminal => ({
@@ -73,9 +74,16 @@ describe('after finish (stale render/input race)', () => {
       subagent: false,
       onFinish,
     })
+    const questionPane = new QuestionPaneComponent({
+      state,
+      params,
+      theme: createStubTheme(),
+      subagent: false,
+    })
     const handler = new QuestionnaireInputHandler({
       state,
       params,
+      questionPane,
       previewPane: new QuestionnairePreviewPane(createStubTheme()),
       onFinish,
     })

@@ -3,14 +3,17 @@ import { type Editor, Key, matchesKey } from '@earendil-works/pi-tui'
 import type { QuestionParamsSchema, Result } from '../schema.js'
 import type { QuestionnaireState } from '../state.js'
 import type { QuestionnairePreviewPane } from './preview-pane.js'
+import type { QuestionPaneComponent } from './question-pane.js'
 
 const KEYMAP = {
   'option.prev': [Key.up, Key.ctrl('p'), 'k'],
   'option.next': [Key.down, Key.ctrl('n'), 'j'],
   'tab.next': [Key.tab, Key.right, 'l'],
   'tab.prev': ['shift+tab', Key.left, 'h'],
-  'preview.scrollDown': ['d'],
-  'preview.scrollUp': ['u'],
+  'list.scrollDown': ['d'],
+  'list.scrollUp': ['u'],
+  'preview.scrollDown': ['f'],
+  'preview.scrollUp': ['b'],
 } as const
 
 type Action = keyof typeof KEYMAP
@@ -18,6 +21,7 @@ type Action = keyof typeof KEYMAP
 export class QuestionnaireInputHandler {
   private readonly state: QuestionnaireState
   private readonly params: QuestionParamsSchema
+  private readonly questionPane: QuestionPaneComponent
   private readonly previewPane: QuestionnairePreviewPane
   private readonly onFinish: (r: Result | null) => void
   private finishedNotified = false
@@ -25,16 +29,19 @@ export class QuestionnaireInputHandler {
   constructor({
     state,
     params,
+    questionPane,
     previewPane,
     onFinish,
   }: {
     state: QuestionnaireState
     params: QuestionParamsSchema
+    questionPane: QuestionPaneComponent
     previewPane: QuestionnairePreviewPane
     onFinish: (r: Result | null) => void
   }) {
     this.state = state
     this.params = params
+    this.questionPane = questionPane
     this.previewPane = previewPane
     this.onFinish = onFinish
   }
@@ -68,7 +75,7 @@ export class QuestionnaireInputHandler {
       return
     }
 
-    if (this.handlePreviewScrollInput(data)) return
+    if (this.handleScrollInput(data)) return
 
     if (this.handleNormalOptionInput(data)) {
       return
@@ -81,7 +88,15 @@ export class QuestionnaireInputHandler {
     return KEYMAP[action].some((key) => matchesKey(data, key))
   }
 
-  private handlePreviewScrollInput(data: string): boolean {
+  private handleScrollInput(data: string): boolean {
+    if (this.matches(data, 'list.scrollDown')) {
+      this.questionPane.pageDown()
+      return true
+    }
+    if (this.matches(data, 'list.scrollUp')) {
+      this.questionPane.pageUp()
+      return true
+    }
     if (this.state.getFocusedPreview() === null) return false
     if (this.matches(data, 'preview.scrollDown')) {
       this.previewPane.pageDown()
@@ -156,12 +171,12 @@ export class QuestionnaireInputHandler {
 
     if (params.questions.length > 1) {
       if (isOtherNextTab) {
-        this.resetPreviewScroll()
+        this.resetScrolls()
         state.switchTab('next')
         return true
       }
       if (isOtherPrevTab) {
-        this.resetPreviewScroll()
+        this.resetScrolls()
         state.switchTab('prev')
         return true
       }
@@ -227,7 +242,7 @@ export class QuestionnaireInputHandler {
     }
 
     if (matchesKey(data, Key.enter)) {
-      this.resetPreviewScroll()
+      this.resetScrolls()
       state.commitOption()
       return true
     }
@@ -243,13 +258,13 @@ export class QuestionnaireInputHandler {
     }
 
     if (this.matches(data, 'tab.next')) {
-      this.resetPreviewScroll()
+      this.resetScrolls()
       state.switchTab('next')
       return true
     }
 
     if (this.matches(data, 'tab.prev')) {
-      this.resetPreviewScroll()
+      this.resetScrolls()
       state.switchTab('prev')
       return true
     }
@@ -267,10 +282,9 @@ export class QuestionnaireInputHandler {
     return false
   }
 
-  // preview scroll is a manual d/u offset, so it must be cleared on cursor
-  // moves; the question list is safe without reset: setFocusIndex before each
-  // render and ScrollView.nextOffset() clamps via ensureVisible.
-  private resetPreviewScroll(): void {
+  // Manual scroll offsets are transient; clear both panes on any navigation.
+  private resetScrolls(): void {
+    this.questionPane.resetScroll()
     this.previewPane.resetScroll()
   }
 
@@ -280,7 +294,7 @@ export class QuestionnaireInputHandler {
     const count = state.curQuestion.question.options.length
     state.cursor.optionIndex =
       (state.cursor.optionIndex + delta + count) % count
-    this.resetPreviewScroll()
+    this.resetScrolls()
     state.requestRender()
   }
 }

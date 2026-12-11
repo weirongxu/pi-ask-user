@@ -1,7 +1,7 @@
 import type { Theme } from '@earendil-works/pi-coding-agent'
 import { visibleWidth, wrapTextWithAnsi } from '@earendil-works/pi-tui'
-import { compact } from 'lodash-es'
 
+import { wrapUnits } from '../../utils/tui.js'
 import type {
   Draft,
   QuestionOptionSchema,
@@ -93,6 +93,18 @@ export class QuestionPaneComponent {
 
   invalidate = (): void => {}
 
+  pageDown = (): void => {
+    this.scrollView.pageDown()
+  }
+
+  pageUp = (): void => {
+    this.scrollView.pageUp()
+  }
+
+  resetScroll = (): void => {
+    this.scrollView.reset()
+  }
+
   private renderTabs(width: number): string[] {
     const { state, params, theme } = this
     return new Tabs({
@@ -123,25 +135,27 @@ export class QuestionPaneComponent {
   }
 
   private renderFooter(width: number): string[] {
-    const { params, theme } = this
-    const hasMultipleQuestions = params.questions.length > 1
+    const { state, params, theme } = this
+    const units: [string, string][] = [
+      ['↑↓', 'navigate'],
+      ['Space', 'toggle'],
+      ['n', 'add note'],
+      ['Enter', 'next'],
+      ['Esc', 'cancel'],
+    ]
+    if (params.questions.length > 1) units.push(['Tab/Shift+Tab', 'jump'])
+    if (state.getFocusedPreview() !== null) {
+      units.push(['d/u', 'list scroll'], ['f/b', 'preview scroll'])
+    } else {
+      units.push(['d/u', 'scroll'])
+    }
     return [
       '',
-      ...wrapPrefixed(
-        ' ',
-        theme.fg(
-          'dim',
-          compact([
-            '↑↓ navigate',
-            'Space toggle',
-            'n add note',
-            'Enter next',
-            'Esc cancel',
-            hasMultipleQuestions ? 'Tab/Shift+Tab to jump' : null,
-          ]).join(' • '),
-        ),
+      ...wrapUnits(
+        theme,
         width,
-      ),
+        units.map(([key, desc]) => theme.fg('dim', `${key} ${desc}`)),
+      ).map((line) => ` ${line}`),
     ]
   }
 

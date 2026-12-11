@@ -42,6 +42,7 @@ export class QuestionnaireComponent implements Component {
     this.inputHandler = new QuestionnaireInputHandler({
       state,
       params,
+      questionPane: this.questionPane,
       previewPane: this.previewPane,
       onFinish,
     })

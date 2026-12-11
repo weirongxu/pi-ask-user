@@ -49,6 +49,7 @@ export class ScrollView {
   private readonly theme: Theme
   private focusIndex: number | null = null
   private offset = 0
+  private manual = false
   private scrollStep = 0
   metrics: ScrollMetrics = EMPTY_METRICS
 
@@ -87,10 +88,12 @@ export class ScrollView {
   }
 
   setFocusIndex = (index: number | null): void => {
+    if (index !== this.focusIndex) this.manual = false
     this.focusIndex = index
   }
 
   scrollBy = (delta: number): void => {
+    this.manual = true
     this.offset = clamp(this.offset + delta, 0, this.metrics.maxOffset)
   }
 
@@ -104,6 +107,7 @@ export class ScrollView {
 
   reset = (): void => {
     this.offset = 0
+    this.manual = false
   }
 
   private nextOffset = (
@@ -112,7 +116,9 @@ export class ScrollView {
     maxOffset: number,
   ): number => {
     const range =
-      this.focusIndex === null ? undefined : focusRanges[this.focusIndex]
+      this.focusIndex === null || this.manual
+        ? undefined
+        : focusRanges[this.focusIndex]
     if (!range) return clamp(this.offset, 0, maxOffset)
     return clamp(
       ensureVisible(this.offset, range.start, range.end, visible),

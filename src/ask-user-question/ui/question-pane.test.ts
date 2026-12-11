@@ -54,7 +54,10 @@ const makeParams = (): QuestionParamsSchema => ({
     {
       question: 'Pick another',
       header: 'Tab B',
-      options: [{ label: 'A' }, { label: 'B' }],
+      options: [
+        { label: 'A', preview: 'A preview text' },
+        { label: 'B', preview: 'B preview text' },
+      ],
     },
   ],
 })
@@ -94,6 +97,37 @@ const assertNoCursorArtifacts = (rendered: string[]): void => {
 }
 
 describe('QuestionPaneComponent', () => {
+  it('shows the plain scroll hint in the footer when no preview is focused', () => {
+    const { pane } = makePane()
+    const rendered = pane.render(120, 12)
+
+    const footer = rendered.slice(-FOOTER_LINES).join('\n')
+    expect(stripAnsi(footer)).toContain('d/u scroll')
+    expect(stripAnsi(footer)).toContain('↑↓ navigate')
+  })
+  it('shows the preview-aware hint in the footer when a preview is focused', () => {
+    const { pane, state } = makePane()
+    state.cursor.questionIndex = 1
+    const rendered = pane.render(120, 12)
+
+    const footer = rendered.slice(-FOOTER_LINES).join('\n')
+    expect(stripAnsi(footer)).toContain('d/u list scroll')
+    expect(stripAnsi(footer)).toContain('f/b preview scroll')
+    expect(stripAnsi(footer)).not.toContain('d/u scroll')
+  })
+
+  it('wraps footer hint units onto multiple lines at narrow width', () => {
+    const { pane } = makePane()
+    const rendered = pane.render(34, 20)
+
+    const footer = rendered.slice(-FOOTER_LINES).join('\n')
+    const hintLines = footer
+      .split('\n')
+      .filter((line) => stripAnsi(line).trim() !== '')
+    expect(hintLines.length).toBeGreaterThan(1)
+    expect(hintLines[0]).not.toBe(hintLines[1])
+  })
+
   it('pins the tabs and rule while the body scrolls to the focused option', () => {
     const { pane, state } = makePane()
     const first = pane.render(120, 12)
@@ -104,7 +138,6 @@ describe('QuestionPaneComponent', () => {
     expect(scrolled.slice(0, PINNED_LINES)).toEqual(
       first.slice(0, PINNED_LINES),
     )
-    expect(scrolled.slice(-FOOTER_LINES)).toEqual(first.slice(-FOOTER_LINES))
     expect(scrolled.slice(PINNED_LINES)).not.toEqual(first.slice(PINNED_LINES))
     const focused = scrolled.findIndex(
       (line) => stripAnsi(line).includes('❯') && line.includes('Option 5'),

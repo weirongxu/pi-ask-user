@@ -3,12 +3,7 @@ import { Markdown, type MarkdownTheme } from '@earendil-works/pi-tui'
 
 import { flattenToSingleLine, truncateText } from '../../utils/text.js'
 import { Pane } from './pane.js'
-import { type ScrollMetrics, ScrollView } from './scroll.js'
-
-const scrollHint = (metrics: ScrollMetrics): string =>
-  metrics.maxOffset > 0
-    ? ` (d/u scroll, ${Math.min(metrics.offset + 1, metrics.total)}/${metrics.total})`
-    : ''
+import { ScrollView } from './scroll.js'
 
 const createMarkdownTheme = (theme: Theme): MarkdownTheme => ({
   heading: (text: string) => theme.fg('mdHeading', text),
@@ -32,7 +27,7 @@ export class QuestionnairePreviewPane {
   private readonly markdown: Markdown
   private readonly pane: Pane
   private readonly scrollView: ScrollView
-  private baseTitle = ''
+  private baseLabel = ''
 
   constructor(theme: Theme) {
     this.theme = theme
@@ -53,7 +48,7 @@ export class QuestionnairePreviewPane {
 
   setPreview = (preview: string, label: string): void => {
     this.markdown.setText(preview)
-    this.baseTitle = `Preview: ${flattenToSingleLine(label)}`
+    this.baseLabel = flattenToSingleLine(label)
   }
 
   render = (width: number, height: number): string[] => {
@@ -61,7 +56,7 @@ export class QuestionnairePreviewPane {
   }
 
   private renderTitle = (width: number): string[] => {
-    const title = this.baseTitle + scrollHint(this.scrollView.metrics)
+    const title = `Preview: ${this.baseLabel}`
     return [
       this.theme.fg('muted', truncateText(title, width, { ellipsis: '…' })),
     ]

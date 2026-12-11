@@ -215,3 +215,41 @@ describe('ScrollView edge cases', () => {
     expect(view.metrics.offset).toBe(0)
   })
 })
+
+describe('ScrollView manual mode', () => {
+  const ranges: FocusRange[] = [
+    { start: 0, end: 2 },
+    { start: 5, end: 9 },
+  ]
+
+  it('keeps a manual offset across renders instead of snapping to focus', () => {
+    const view = makeView()
+    view.setFocusIndex(1)
+    view.render(10, 5, () => ({ lines: makeLines(12), focusRanges: ranges }))
+    view.pageDown()
+    view.render(10, 5, () => ({ lines: makeLines(12), focusRanges: ranges }))
+    expect(view.metrics.offset).toBe(6)
+    view.render(10, 5, () => ({ lines: makeLines(12), focusRanges: ranges }))
+    expect(view.metrics.offset).toBe(6)
+  })
+
+  it('clears manual mode when the focus index changes so ensureVisible applies', () => {
+    const view = makeView()
+    view.setFocusIndex(1)
+    view.render(10, 5, () => ({ lines: makeLines(12), focusRanges: ranges }))
+    view.pageDown()
+    view.setFocusIndex(0)
+    view.render(10, 5, () => ({ lines: makeLines(12), focusRanges: ranges }))
+    expect(view.metrics.offset).toBe(0)
+  })
+
+  it('clears manual mode on reset', () => {
+    const view = makeView()
+    view.setFocusIndex(1)
+    view.render(10, 5, () => ({ lines: makeLines(12), focusRanges: ranges }))
+    view.pageDown()
+    view.reset()
+    view.render(10, 5, () => ({ lines: makeLines(12), focusRanges: ranges }))
+    expect(view.metrics.offset).toBe(4)
+  })
+})

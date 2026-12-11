@@ -179,24 +179,24 @@ Use the platform: \`Intl.DateTimeFormat\` with \`timeZone\`.
       options: [
         { label: 'Navigation keys' },
         {
-          label: 'Scrolling (d/u half-page)',
+          label: 'Scrolling (list d/u, preview f/b)',
           preview: `# Scrolling Shortcuts
 
 ## v2 Behavior
 
-- \`d\` scrolls preview **down** half a page
-- \`u\` scrolls preview **up** half a page
+- \`d\` / \`u\` scroll the **question list** down/up half a page
+- \`f\` / \`b\` scroll the **preview pane** down/up half a page
 - Offset clamps at both ends: no dead presses
 
 ### Step Size
 
     step = max(1, floor(visibleLines / 2))
 
-> Step adapts to the left pane height on resize.
+> Step adapts to the pane height on resize.
 
 ---
 
-*Migration:* replaces v1's 1-line-at-a-time j/k preview scroll.
+*Migration:* replaces v1's d/u preview scroll and 1-line-at-a-time j/k list scroll.
 `,
         },
         { label: 'Note editing keys' },
