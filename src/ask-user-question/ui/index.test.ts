@@ -14,7 +14,7 @@ import {
   clearLiveInlineComponent,
   registerInlineEntryRenderer,
 } from './inline.js'
-import { createStubTheme } from './test-theme.js'
+import { createStubTheme, stripAnsi } from './test-theme.js'
 
 const mocks = vi.hoisted(() => ({
   lastOnFinish: undefined as undefined | ((r: unknown) => void),
@@ -218,7 +218,7 @@ describe('runQuestionnaire dispatch', () => {
     },
   )
 
-  it('renders overlay via a blank slot custom (overlay=false) then the questionnaire custom (overlay=true)', async () => {
+  it('renders overlay via a hint slot custom (overlay=false) then the questionnaire custom (overlay=false) then the questionnaire custom (overlay=true)', async () => {
     const { ctx, custom, wrappers } = makeCtx()
     const pending = ask({ ctx, mode: 'overlay' })
 
@@ -228,8 +228,8 @@ describe('runQuestionnaire dispatch', () => {
     )
     expect(slotOptions?.overlay).toBe(false)
     expect(questionOptions?.overlay).toBe(true)
-    // First custom is the blank slot claiming the editor area.
-    expect(wrappers[0]?.render(80)).toEqual([])
+    // First custom is the hint slot claiming the editor area.
+    expect(stripAnsi(wrappers[0]?.render(80)[0] ?? '')).toBe('asking user ?')
     pending.catch(() => {})
   })
 
@@ -371,8 +371,8 @@ describe('runQuestionnaire widget mode', () => {
     expect(setWidget).toHaveBeenCalledTimes(1)
     expect(setWidget.mock.calls[0]?.[0]).toBe('pi-ask-user')
 
-    // The wrapper renders nothing; the real UI lives in the widget component.
-    expect(wrapper()?.render(80)).toEqual([])
+    // The wrapper renders the hint line; the real UI lives in the widget component.
+    expect(stripAnsi(wrapper()?.render(80)[0] ?? '')).toBe('asking user ?')
     mountWidgetFactory({ setWidget })({}, createStubTheme())
     expect(mocks.component).toBeDefined()
 

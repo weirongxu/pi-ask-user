@@ -8,15 +8,16 @@ import type { Component } from '@earendil-works/pi-tui'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { QuestionParamsSchema } from '../schema.js'
+import { createHintSlot } from './hint-slot.js'
 import {
   INLINE_ENTRY_CUSTOM_TYPE,
   type InlineEntryData,
   clearLiveInlineComponent,
-  createInlineForwarder,
+  getLiveInlineComponent,
   registerInlineEntryRenderer,
   setLiveInlineComponent,
 } from './inline.js'
-import { createStubTheme } from './test-theme.js'
+import { createStubTheme, stripAnsi } from './test-theme.js'
 
 class FakeComponent implements Component {
   render = vi.fn((): string[] => ['fake'])
@@ -158,21 +159,27 @@ describe('inline entry renderer', () => {
   })
 })
 
-describe('inline forwarder', () => {
-  it('renders [] with a live component', () => {
+describe('hint slot', () => {
+  it('renders the hint line with a live component', () => {
     setLiveInlineComponent('ask-1', new FakeComponent())
-    const forwarder = createInlineForwarder()
+    const slot = createHintSlot({
+      theme: stubTheme,
+      getLive: getLiveInlineComponent,
+    })
 
-    expect(forwarder.render(80)).toEqual([])
+    expect(stripAnsi(slot.render(80)[0] ?? '')).toBe('asking user ?')
     clearLiveInlineComponent()
   })
 
   it('forwards input verbatim to the live component', () => {
     const live = new FakeComponent()
     setLiveInlineComponent('ask-1', live)
-    const forwarder = createInlineForwarder()
+    const slot = createHintSlot({
+      theme: stubTheme,
+      getLive: getLiveInlineComponent,
+    })
 
-    forwarder.handleInput?.('\r')
+    slot.handleInput?.('\r')
 
     expect(live.handleInput).toHaveBeenCalledWith('\r')
     clearLiveInlineComponent()
@@ -181,19 +188,25 @@ describe('inline forwarder', () => {
   it('forwards invalidate to the live component', () => {
     const live = new FakeComponent()
     setLiveInlineComponent('ask-1', live)
-    const forwarder = createInlineForwarder()
+    const slot = createHintSlot({
+      theme: stubTheme,
+      getLive: getLiveInlineComponent,
+    })
 
-    forwarder.invalidate()
+    slot.invalidate()
 
     expect(live.invalidate).toHaveBeenCalledOnce()
     clearLiveInlineComponent()
   })
 
-  it('renders [] when there is no live component', () => {
+  it('renders the hint line when there is no live component', () => {
     clearLiveInlineComponent()
-    const forwarder = createInlineForwarder()
+    const slot = createHintSlot({
+      theme: stubTheme,
+      getLive: getLiveInlineComponent,
+    })
 
-    expect(forwarder.render(80)).toEqual([])
+    expect(stripAnsi(slot.render(80)[0] ?? '')).toBe('asking user ?')
   })
 })
 

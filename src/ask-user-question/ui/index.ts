@@ -11,10 +11,11 @@ import type { AskUserRenderMode } from '../config.js'
 import type { QuestionParamsSchema, Result } from '../schema.js'
 import { createQuestionnaireState } from '../state.js'
 import { QuestionnaireComponent } from './component.js'
+import { createHintSlot } from './hint-slot.js'
 import {
   INLINE_ENTRY_CUSTOM_TYPE,
   clearLiveInlineComponent,
-  createInlineForwarder,
+  getLiveInlineComponent,
   setLiveInlineComponent,
 } from './inline.js'
 
@@ -120,7 +121,7 @@ async function runInline({
         requestRender = () => {
           tui.invalidate()
         }
-        return createInlineForwarder()
+        return createHintSlot({ theme, getLive: getLiveInlineComponent })
       },
       { overlay: false },
     )
@@ -144,15 +145,14 @@ function runCustom({ ctx, params, subagent }: QuestionnaireArgs) {
   )
 }
 
-// The blank dialog claims the editor slot (clearing the editor area, matching
-// inline) while the real questionnaire floats above it; releasing it restores
-// the editor.
+// The hint slot claims the editor slot with a hint line while the real
+// questionnaire floats above it; releasing it restores the editor.
 async function runOverlay({ ctx, params, subagent }: QuestionnaireArgs) {
   let releaseSlot: ((r: null) => void) | undefined
   void ctx.ui.custom(
-    (_tui, _theme, _kb, done) => {
+    (_tui, theme, _kb, done) => {
       releaseSlot = done
-      return { render: () => [], invalidate: () => {} }
+      return createHintSlot({ theme })
     },
     { overlay: false },
   )
@@ -184,12 +184,12 @@ async function runWidget({
   try {
     return await Promise.race([
       ctx.ui.custom<Result | null>(
-        (_tui, _theme, _kb, done) => {
+        (_tui, theme, _kb, done) => {
           finishWrapper = done
-          return mountWidget({ ctx, done, params, subagent })
+          return mountWidget({ ctx, done, params, theme, subagent })
         },
-        // The blank slot component clears the editor area while the real UI
-        // lives in the widget above the editor.
+        // The slot component shows a hint while the real UI lives in the
+        // widget above the editor.
         { overlay: false },
       ),
       aborted,
@@ -204,9 +204,11 @@ function mountWidget({
   ctx,
   done,
   params,
+  theme,
   subagent,
 }: QuestionnaireArgs & {
   done: (r: Result | null) => void
+  theme: Theme
 }): Component {
   let component: QuestionnaireComponent | undefined
   ctx.ui.setWidget(
@@ -223,11 +225,7 @@ function mountWidget({
     },
     { placement: 'aboveEditor' },
   )
-  return {
-    render: () => [],
-    handleInput: (data) => component?.handleInput(data),
-    invalidate: () => component?.invalidate(),
-  }
+  return createHintSlot({ theme, getLive: () => component })
 }
 
 export function renderQuestionnaire({

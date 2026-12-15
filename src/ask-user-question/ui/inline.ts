@@ -20,13 +20,8 @@ export const clearLiveInlineComponent = (): void => {
   live = undefined
 }
 
-export const createInlineForwarder = (): Component => {
-  return {
-    render: () => [],
-    handleInput: (data) => live?.component.handleInput?.(data),
-    invalidate: () => live?.component.invalidate(),
-  }
-}
+export const getLiveInlineComponent = (): Component | undefined =>
+  live?.component
 
 export const registerInlineEntryRenderer = (pi: ExtensionAPI): void => {
   pi.registerEntryRenderer<InlineEntryData>(
