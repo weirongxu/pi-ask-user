@@ -2,7 +2,7 @@ import type { Theme } from '@earendil-works/pi-coding-agent'
 import type { Component } from '@earendil-works/pi-tui'
 
 import { truncateText } from '../../utils/text.js'
-import type { QuestionParamsSchema, Result } from '../schema.js'
+import type { QuestionParamsSchema, QuestionResult } from '../schema.js'
 import type { QuestionnaireState } from '../state.js'
 import { QuestionnaireInputHandler } from './input.js'
 import { QuestionnairePreviewPane } from './preview-pane.js'
@@ -28,7 +28,7 @@ export class QuestionnaireComponent implements Component {
     params: QuestionParamsSchema
     theme: Theme
     subagent: boolean
-    onFinish: (r: Result | null) => void
+    onFinish: (r: QuestionResult[] | null) => void
   }) {
     this.state = state
     this.theme = theme

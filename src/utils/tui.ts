@@ -1,5 +1,9 @@
 import type { Theme } from '@earendil-works/pi-coding-agent'
-import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui'
+import {
+  truncateToWidth,
+  visibleWidth,
+  wrapTextWithAnsi,
+} from '@earendil-works/pi-tui'
 
 export const wrapUnits = (
   theme: Theme,
@@ -20,4 +24,16 @@ export const wrapUnits = (
   }
   if (line !== '') lines.push(line)
   return lines
+}
+
+export const wrapPrefixed = (
+  prefix: string,
+  text: string,
+  width: number,
+): string[] => {
+  const pw = visibleWidth(prefix)
+  if (pw >= width) return wrapTextWithAnsi(prefix + text, width)
+  const wrapped = wrapTextWithAnsi(text, width - pw)
+  const cont = ' '.repeat(pw)
+  return wrapped.map((seg, i) => `${i === 0 ? prefix : cont}${seg}`)
 }

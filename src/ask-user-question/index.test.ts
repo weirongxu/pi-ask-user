@@ -8,9 +8,8 @@ import type {
 } from '@earendil-works/pi-coding-agent'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { registerAskUserQuestion } from './index.js'
-import { setOwner } from './owner.js'
-import type { QuestionParamsSchema, Result } from './schema.js'
+import { parseParams } from './schema.js'
+import type { QuestionParamsSchema, QuestionResult } from './schema.js'
 import type { createAskUserTool } from './tool.js'
 import { runQuestionnaire } from './ui/index.js'
 import { createStubTheme, stripAnsi } from './ui/test-theme.js'
@@ -24,23 +23,31 @@ type CtxMode = ExtensionContext['mode']
 const question = {
   question: 'Pick one',
   header: 'Tab',
-  options: [{ label: 'a' }, { label: 'b' }],
+  multiSelect: false,
+  options: [
+    { label: 'a', description: 'first option' },
+    { label: 'b', description: 'second option' },
+  ],
 }
 
 const params: QuestionParamsSchema = { questions: [question] }
 
-const answer: Result = {
-  results: [
-    {
-      question,
-      answer: {
-        otherCustomText: undefined,
-        selected: [{ checked: true }, { checked: false }],
-      },
+const parsed = parseParams(params)
+if (!parsed.ok) throw new Error('fixture params should be valid')
+const normalizedParams = parsed.value
+
+const answer: QuestionResult[] = [
+  {
+    question,
+    answer: {
+      otherContent: undefined,
+      selected: [
+        { label: 'a', checked: true },
+        { label: 'b', checked: false },
+      ],
     },
-  ],
-  cancelled: false,
-}
+  },
+]
 
 type ToolContext = Parameters<
   ReturnType<typeof createAskUserTool>['execute']
@@ -70,7 +77,8 @@ const mainToolCtx = withTools(mainCtx)
 
 type Handler = (event: unknown, ctx: ExtensionContext) => void
 
-function registerExtension() {
+async function registerExtension() {
+  const { registerAskUserQuestion } = await importModules()
   const handlers = new Map<string, Handler[]>()
   const registerTool = vi.fn<ExtensionAPI['registerTool']>()
   const getActiveTools = vi.fn(() => ['ask_user_question', 'read', 'bash'])
@@ -116,15 +124,21 @@ function registerExtension() {
   }
 }
 
+async function importModules() {
+  const { registerAskUserQuestion } = await import('./index.js')
+  const { getOwner, releaseOwner } = await import('./owner.js')
+  return { registerAskUserQuestion, getOwner, releaseOwner }
+}
+
 describe('registerAskUserQuestion', () => {
-  beforeEach(() => {
-    setOwner(undefined)
+  beforeEach(async () => {
+    vi.resetModules()
     vi.mocked(runQuestionnaire).mockClear()
     vi.mocked(runQuestionnaire).mockImplementation(async () => answer)
   })
 
   it('registers the owner for the TUI session that starts after non-tui sessions', async () => {
-    const { tool, fire } = registerExtension()
+    const { tool, fire } = await registerExtension()
     fire('session_start', rpcCtx)
     fire('session_start', mainCtx)
 
@@ -147,14 +161,19 @@ describe('registerAskUserQuestion', () => {
     )
     expect(first).toBeDefined()
     expect(second).toEqual({
-      content: [{ type: 'text', text: JSON.stringify(answer) }],
-      details: { kind: 'ok', results: answer.results },
+      content: [
+        {
+          type: 'text',
+          text: 'Pick one: a',
+        },
+      ],
+      details: { kind: 'ok', results: answer },
     })
   })
 
-  it('registers the tool up front and deactivates it for sessions without a TUI owner', () => {
+  it('registers the tool up front and deactivates it for sessions without a TUI owner', async () => {
     const { registerTool, setActiveTools, getActiveTools, fire } =
-      registerExtension()
+      await registerExtension()
     fire('session_start', rpcCtx)
 
     expect(registerTool).toHaveBeenCalledTimes(1)
@@ -163,15 +182,15 @@ describe('registerAskUserQuestion', () => {
     expect(setActiveTools.mock.calls[0]?.[0]).toEqual(['read', 'bash'])
   })
 
-  it('keeps the tool active when a TUI owner session starts', () => {
-    const { setActiveTools, fire } = registerExtension()
+  it('keeps the tool active when a TUI owner session starts', async () => {
+    const { setActiveTools, fire } = await registerExtension()
     fire('session_start', mainCtx)
 
     expect(setActiveTools).not.toHaveBeenCalled()
   })
 
-  it('keeps the tool active for an rpc subagent once a TUI owner session started', () => {
-    const { setActiveTools, fire } = registerExtension()
+  it('keeps the tool active for an rpc subagent once a TUI owner session started', async () => {
+    const { setActiveTools, fire } = await registerExtension()
     fire('session_start', mainCtx)
     fire('session_start', rpcCtx)
 
@@ -179,7 +198,7 @@ describe('registerAskUserQuestion', () => {
   })
 
   it('bridges a non-tui session ask to the TUI owner', async () => {
-    const { tool, fire } = registerExtension()
+    const { tool, fire } = await registerExtension()
     fire('session_start', mainCtx)
     fire('session_start', rpcCtx)
 
@@ -195,18 +214,18 @@ describe('registerAskUserQuestion', () => {
       expect.objectContaining({
         ctx: mainCtx,
         id: 'call-1',
-        params,
+        params: normalizedParams,
         subagent: true,
       }),
     )
     expect(result.details).toEqual({
       kind: 'ok',
-      results: answer.results,
+      results: answer,
     })
   })
 
   it('does not mark asks from the owner session as subagent', async () => {
-    const { tool, fire } = registerExtension()
+    const { tool, fire } = await registerExtension()
     fire('session_start', mainCtx)
 
     const p = await tool.execute(
@@ -218,15 +237,18 @@ describe('registerAskUserQuestion', () => {
     )
 
     expect(runQuestionnaire).toHaveBeenCalledWith(
-      expect.objectContaining({ ctx: mainCtx, id: 'call-1', params }),
+      expect.objectContaining({
+        ctx: mainCtx,
+        id: 'call-1',
+        params: normalizedParams,
+        subagent: false,
+      }),
     )
-    const call = vi.mocked(runQuestionnaire).mock.calls[0]?.[0]
-    expect(call?.subagent).toBe(false)
-    expect(p.details).toEqual({ kind: 'ok', results: answer.results })
+    expect(p.details).toEqual({ kind: 'ok', results: answer })
   })
 
   it('takes over the owner with last-wins when two TUI sessions start in sequence', async () => {
-    const { tool, fire } = registerExtension()
+    const { tool, fire } = await registerExtension()
     const first = makeCtx('tui', true, 'first-tui')
     const second = makeCtx('tui', true, 'second-tui')
     fire('session_start', first)
@@ -241,11 +263,11 @@ describe('registerAskUserQuestion', () => {
     )
 
     expect(vi.mocked(runQuestionnaire).mock.calls[0]?.[0]?.ctx).toBe(second)
-    expect(p.details).toEqual({ kind: 'ok', results: answer.results })
+    expect(p.details).toEqual({ kind: 'ok', results: answer })
   })
 
   it('clears ownership on session_shutdown of the owner session only', async () => {
-    const { tool, fire } = registerExtension()
+    const { tool, fire } = await registerExtension()
     fire('session_start', mainCtx)
     fire('session_shutdown', makeCtx('tui', true, 'other-session'))
 
@@ -256,7 +278,7 @@ describe('registerAskUserQuestion', () => {
       undefined,
       mainToolCtx,
     )
-    expect(result1.details).toEqual({ kind: 'ok', results: answer.results })
+    expect(result1.details).toEqual({ kind: 'ok', results: answer })
     expect(vi.mocked(runQuestionnaire).mock.calls[0]?.[0]?.ctx).toBe(mainCtx)
 
     fire('session_shutdown', mainCtx)
@@ -275,11 +297,8 @@ describe('registerAskUserQuestion', () => {
   })
 
   it('returns cancelled details when the questionnaire is cancelled', async () => {
-    vi.mocked(runQuestionnaire).mockResolvedValueOnce({
-      results: [],
-      cancelled: true,
-    })
-    const { tool, fire } = registerExtension()
+    vi.mocked(runQuestionnaire).mockResolvedValueOnce(null)
+    const { tool, fire } = await registerExtension()
     fire('session_start', mainCtx)
 
     const result = await tool.execute(
@@ -294,7 +313,7 @@ describe('registerAskUserQuestion', () => {
   })
 
   it('returns error details for invalid params', async () => {
-    const { tool, fire } = registerExtension()
+    const { tool, fire } = await registerExtension()
     fire('session_start', mainCtx)
 
     const result = await tool.execute(
@@ -312,8 +331,8 @@ describe('registerAskUserQuestion', () => {
   })
 
   describe('renderResult', () => {
-    it('renders foreign results (e.g. pi validation failures) as warning text', () => {
-      const { tool, fire } = registerExtension()
+    it('renders foreign results (e.g. pi validation failures) as warning text', async () => {
+      const { tool, fire } = await registerExtension()
       fire('session_start', mainCtx)
       const foreign = {
         content: [
@@ -343,8 +362,8 @@ describe('registerAskUserQuestion', () => {
       expect(output).toContain('Validation failed for tool "ask_user_question"')
     })
 
-    it('joins multiple foreign content blocks into the warning text', () => {
-      const { tool, fire } = registerExtension()
+    it('joins multiple foreign content blocks into the warning text', async () => {
+      const { tool, fire } = await registerExtension()
       fire('session_start', mainCtx)
       const foreign = {
         content: [

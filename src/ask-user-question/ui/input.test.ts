@@ -33,7 +33,7 @@ const stubTerminal = (): Terminal => ({
   setProgramStatus: () => {},
 })
 
-// State auto-appends an "Other:" option as the last option of each question.
+// The Other free-text row lives one slot past the last model option.
 const makeHandler = (): {
   handler: QuestionnaireInputHandler
   state: QuestionnaireState
@@ -45,7 +45,15 @@ const makeHandler = (): {
       {
         question: 'Pick one',
         header: 'Tab A',
-        options: [{ label: 'A' }, { label: 'B', preview: 'B preview' }],
+        multiSelect: false,
+        options: [
+          { label: 'A', description: 'first option' },
+          {
+            label: 'B',
+            description: 'second option',
+            preview: 'B preview',
+          },
+        ],
       },
     ],
   }
@@ -81,7 +89,7 @@ const makeHandler = (): {
 }
 
 const focusOther = (state: QuestionnaireState): void => {
-  state.cursor.optionIndex = state.curQuestion.question.options.length - 1
+  state.curQuestion.optionIndex = state.curQuestion.question.options.length
 }
 
 describe('QuestionnaireInputHandler', () => {
@@ -93,8 +101,8 @@ describe('QuestionnaireInputHandler', () => {
     handler.handleInput('\n')
     handler.handleInput('b')
 
-    expect(state.curQuestion.customEditor.getText()).toBe('a\nb')
-    expect(state.curQuestion.otherCustomText).toBeUndefined()
+    expect(state.curQuestion.editors.other.getText()).toBe('a\nb')
+    expect(state.curQuestion.draft.otherContent).toBeUndefined()
   })
 
   it('inserts a newline in the Other editor for a kitty shift+enter', () => {
@@ -105,8 +113,8 @@ describe('QuestionnaireInputHandler', () => {
     handler.handleInput('\x1b[13;2u')
     handler.handleInput('b')
 
-    expect(state.curQuestion.customEditor.getText()).toBe('a\nb')
-    expect(state.curQuestion.otherCustomText).toBeUndefined()
+    expect(state.curQuestion.editors.other.getText()).toBe('a\nb')
+    expect(state.curQuestion.draft.otherContent).toBeUndefined()
   })
 
   it('still commits the Other editor on plain enter', () => {
@@ -119,27 +127,27 @@ describe('QuestionnaireInputHandler', () => {
     const slot = state.curQuestion
     handler.handleInput('\r')
 
-    expect(slot.otherCustomText).toBe('a\nb')
+    expect(slot.draft.otherContent).toBe('a\nb')
   })
 
   it('moves to the next option on Down at the last line of the Other editor', () => {
     const { handler, state } = makeHandler()
     focusOther(state)
-    const editor = state.curQuestion.customEditor
+    const editor = state.curQuestion.editors.other
 
     editor.setText('a\nb')
     // Move the editor cursor down to the last logical line before dispatching.
     editor.handleInput('\x1b[B')
     handler.handleInput('\x1b[B')
 
-    // Other is the last option, so focus wraps to the first option.
-    expect(state.cursor.optionIndex).toBe(0)
+    // Other is the last row, so focus wraps to the first option.
+    expect(state.focusedOptionIndex).toBe(0)
   })
 
   it('keeps the editor cursor on Down when not at the last line of the Other editor', () => {
     const { handler, state } = makeHandler()
     focusOther(state)
-    const editor = state.curQuestion.customEditor
+    const editor = state.curQuestion.editors.other
 
     editor.setText('a\nb')
     // setText parks the cursor at the end; bring it back to the first line.
@@ -147,8 +155,8 @@ describe('QuestionnaireInputHandler', () => {
     // Cursor is still on the first line; Down must stay inside the editor.
     handler.handleInput('\x1b[B')
 
-    expect(state.cursor.optionIndex).toBe(
-      state.curQuestion.question.options.length - 1,
+    expect(state.focusedOptionIndex).toBe(
+      state.curQuestion.question.options.length,
     )
     expect(editor.getCursor().line).toBe(1)
   })
@@ -159,8 +167,8 @@ describe('QuestionnaireInputHandler', () => {
 
     handler.handleInput('\x1b[A')
 
-    expect(state.cursor.optionIndex).toBe(
-      state.curQuestion.question.options.length - 2,
+    expect(state.focusedOptionIndex).toBe(
+      state.curQuestion.question.options.length - 1,
     )
   })
 
@@ -171,7 +179,7 @@ describe('QuestionnaireInputHandler', () => {
     handler.handleInput('\x1b[B')
 
     // Other is the last option, so focus wraps to the first option.
-    expect(state.cursor.optionIndex).toBe(0)
+    expect(state.focusedOptionIndex).toBe(0)
   })
 
   it('moves to the previous option on Up in an empty Other editor', () => {
@@ -180,22 +188,22 @@ describe('QuestionnaireInputHandler', () => {
 
     handler.handleInput('\x1b[A')
 
-    expect(state.cursor.optionIndex).toBe(
-      state.curQuestion.question.options.length - 2,
+    expect(state.focusedOptionIndex).toBe(
+      state.curQuestion.question.options.length - 1,
     )
   })
 
   it('keeps the editor cursor on Up when not at the first line of the Other editor', () => {
     const { handler, state } = makeHandler()
     focusOther(state)
-    const editor = state.curQuestion.customEditor
+    const editor = state.curQuestion.editors.other
 
     editor.setText('a\nb')
     editor.handleInput('\x1b[B')
     handler.handleInput('\x1b[A')
 
-    expect(state.cursor.optionIndex).toBe(
-      state.curQuestion.question.options.length - 1,
+    expect(state.focusedOptionIndex).toBe(
+      state.curQuestion.question.options.length,
     )
     expect(editor.getCursor().line).toBe(0)
   })
@@ -208,7 +216,7 @@ describe('QuestionnaireInputHandler', () => {
     handler.handleInput('\n')
     handler.handleInput('b')
 
-    const noteEditor = state.curQuestion.noteEditors[0]
+    const noteEditor = state.curQuestion.editors.notes[0]
     expect(noteEditor?.getText()).toBe('a\nb')
     expect(state.curQuestion.editingNoteIndex).toBe(0)
   })
@@ -223,7 +231,7 @@ describe('QuestionnaireInputHandler', () => {
     handler.handleInput('\r')
 
     expect(state.curQuestion.editingNoteIndex).toBeNull()
-    expect(state.curQuestion.draft[0]?.note).toBe('a\nb')
+    expect(state.curQuestion.draft.drafts[0]?.note).toBe('a\nb')
   })
 
   it('pages the question list with d/u and the preview with f/b', () => {
@@ -256,7 +264,7 @@ describe('QuestionnaireInputHandler', () => {
 
   it('keeps the plain preview title after paging', () => {
     const { handler, state, previewPane } = makeHandler()
-    state.cursor.optionIndex = 1
+    state.curQuestion.optionIndex = 1
     state.requestRender()
     previewPane.render(40, 8)
     handler.handleInput('f')
@@ -267,7 +275,7 @@ describe('QuestionnaireInputHandler', () => {
 
   it('pages the preview with f/b when a preview is focused', () => {
     const { handler, state, previewPane } = makeHandler()
-    state.cursor.optionIndex = 1
+    state.curQuestion.optionIndex = 1
     state.requestRender()
 
     previewPane.render(40, 8)
@@ -288,6 +296,6 @@ describe('QuestionnaireInputHandler', () => {
     handler.handleInput('d')
     handler.handleInput('u')
 
-    expect(state.curQuestion.noteEditors[0]?.getText()).toBe('du')
+    expect(state.curQuestion.editors.notes[0]?.getText()).toBe('du')
   })
 })

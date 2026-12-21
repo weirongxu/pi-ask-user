@@ -9,7 +9,11 @@ describe('parseParams', () => {
         {
           question: 'q',
           header: 't',
-          options: [{ label: 'line1\nline2' }, { label: 'a\r\nb\rc  ' }],
+          multiSelect: false,
+          options: [
+            { label: 'line1\nline2', description: 'd1' },
+            { label: 'a\r\nb\rc  ', description: 'd2' },
+          ],
         },
       ],
     })
@@ -26,13 +30,14 @@ describe('parseParams', () => {
         {
           question: '实现\r？',
           header: '方案\r确认',
+          multiSelect: false,
           options: [
             {
               label: '按这个做\r',
               description: '两份\r README',
               preview: 'a\r\nb\rc 两份\rREADME',
             },
-            { label: 'other' },
+            { label: 'other', description: 'fallback' },
           ],
         },
       ],
@@ -51,23 +56,67 @@ describe('parseParams', () => {
   it('rejects invalid params', () => {
     expect(parseParams({ questions: 'nope' }).ok).toBe(false)
   })
+
+  it('rejects a question missing multiSelect', () => {
+    const result = parseParams({
+      questions: [
+        {
+          question: 'q',
+          header: 't',
+          options: [
+            { label: 'a', description: 'd' },
+            { label: 'b', description: 'd' },
+          ],
+        },
+      ],
+    })
+    expect(result.ok).toBe(false)
+  })
+
+  it('rejects an option missing description', () => {
+    const result = parseParams({
+      questions: [
+        {
+          question: 'q',
+          header: 't',
+          multiSelect: false,
+          options: [{ label: 'a', description: 'd' }, { label: 'b' }],
+        },
+      ],
+    })
+    expect(result.ok).toBe(false)
+  })
 })
 
 describe('buildAnswer', () => {
-  it('stores user text in otherCustomText and marks Other checked', () => {
-    const answer = buildAnswer(
-      [
-        { check: false, isOther: false },
-        { check: true, isOther: true, note: 'hi' },
-      ],
-      'my own words',
-    )
-    expect(answer.otherCustomText).toBe('my own words')
-    expect(answer.selected).toEqual([{ checked: false }, { checked: true }])
+  const options = [
+    { label: 'oxlint', description: 'fast linter' },
+    { label: 'biome', description: 'slow linter' },
+  ]
+
+  it('embeds option labels and stores user text in otherContent', () => {
+    const answer = buildAnswer({
+      drafts: [{ checked: true, note: '先跑 CI' }, { checked: false }],
+      options,
+      otherContent: 'my own words',
+    })
+    expect(answer.otherContent).toBe('my own words')
+    expect(answer.selected).toEqual([
+      { label: 'oxlint', checked: true, note: '先跑 CI' },
+      { label: 'biome', checked: false },
+    ])
   })
 
-  it('keeps Other label when otherCustomText is undefined', () => {
-    const answer = buildAnswer([{ check: true, isOther: true }], undefined)
-    expect(answer.selected).toEqual([{ checked: true }])
+  it('maps drafts to options one-to-one without an Other row', () => {
+    const answer = buildAnswer({
+      drafts: [{ checked: false }, { checked: true }],
+      options,
+      otherContent: undefined,
+    })
+    expect(answer.otherContent).toBeUndefined()
+    expect(answer.selected).toEqual([
+      { label: 'oxlint', checked: false },
+      { label: 'biome', checked: true },
+    ])
   })
 })

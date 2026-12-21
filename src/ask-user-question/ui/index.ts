@@ -8,7 +8,7 @@ import type {
 import type { Component, TUI } from '@earendil-works/pi-tui'
 
 import type { AskUserRenderMode } from '../config.js'
-import type { QuestionParamsSchema, Result } from '../schema.js'
+import type { QuestionParamsSchema, QuestionResult } from '../schema.js'
 import { createQuestionnaireState } from '../state.js'
 import { QuestionnaireComponent } from './component.js'
 import { createHintSlot } from './hint-slot.js'
@@ -47,7 +47,7 @@ export async function runQuestionnaire({
   id: string
   mode: AskUserRenderMode
   pi: ExtensionAPI
-}): Promise<Result | null> {
+}): Promise<QuestionResult[] | null> {
   try {
     events.emit(EVENT_KEY_UI_START, { id })
   } catch {
@@ -75,7 +75,7 @@ async function runMode({
   events: ExtensionAPI['events']
   mode: AskUserRenderMode
   pi: ExtensionAPI
-}): Promise<Result | null> {
+}): Promise<QuestionResult[] | null> {
   switch (mode) {
     case 'widget':
       return await runWidget({ ctx, events, params, subagent })
@@ -97,17 +97,19 @@ async function runInline({
 }: QuestionnaireArgs & {
   events: ExtensionAPI['events']
   pi: ExtensionAPI
-}): Promise<Result | null> {
-  const { promise: aborted, resolve } = Promise.withResolvers<Result | null>()
+}): Promise<QuestionResult[] | null> {
+  const { promise: aborted, resolve } = Promise.withResolvers<
+    QuestionResult[] | null
+  >()
   const askId = randomUUID()
-  let finishWrapper: ((r: Result | null) => void) | undefined
+  let finishWrapper: ((r: QuestionResult[] | null) => void) | undefined
   let requestRender = () => {}
   const offShutdown = events.on('session_shutdown', () => {
     finishWrapper?.(null)
     resolve(null)
   })
   try {
-    const mounted = ctx.ui.custom<Result | null>(
+    const mounted = ctx.ui.custom<QuestionResult[] | null>(
       (tui, theme, _kb, done) => {
         finishWrapper = done
         const component = renderQuestionnaire({
@@ -138,7 +140,7 @@ async function runInline({
 }
 
 function runCustom({ ctx, params, subagent }: QuestionnaireArgs) {
-  return ctx.ui.custom<Result | null>(
+  return ctx.ui.custom<QuestionResult[] | null>(
     (tui, theme, _kb, done) =>
       renderQuestionnaire({ onFinish: done, params, theme, tui, subagent }),
     { overlay: false },
@@ -157,7 +159,7 @@ async function runOverlay({ ctx, params, subagent }: QuestionnaireArgs) {
     { overlay: false },
   )
   try {
-    return await ctx.ui.custom<Result | null>(
+    return await ctx.ui.custom<QuestionResult[] | null>(
       (tui, theme, _kb, done) =>
         renderQuestionnaire({ onFinish: done, params, theme, tui, subagent }),
       { overlay: true },
@@ -174,16 +176,18 @@ async function runWidget({
   subagent,
 }: QuestionnaireArgs & {
   events: ExtensionAPI['events']
-}): Promise<Result | null> {
-  const { promise: aborted, resolve } = Promise.withResolvers<Result | null>()
-  let finishWrapper: ((r: Result | null) => void) | undefined
+}): Promise<QuestionResult[] | null> {
+  const { promise: aborted, resolve } = Promise.withResolvers<
+    QuestionResult[] | null
+  >()
+  let finishWrapper: ((r: QuestionResult[] | null) => void) | undefined
   const offShutdown = events.on('session_shutdown', () => {
     finishWrapper?.(null)
     resolve(null)
   })
   try {
     return await Promise.race([
-      ctx.ui.custom<Result | null>(
+      ctx.ui.custom<QuestionResult[] | null>(
         (_tui, theme, _kb, done) => {
           finishWrapper = done
           return mountWidget({ ctx, done, params, theme, subagent })
@@ -207,7 +211,7 @@ function mountWidget({
   theme,
   subagent,
 }: QuestionnaireArgs & {
-  done: (r: Result | null) => void
+  done: (r: QuestionResult[] | null) => void
   theme: Theme
 }): Component {
   let component: QuestionnaireComponent | undefined
@@ -238,7 +242,7 @@ export function renderQuestionnaire({
   params: QuestionParamsSchema
   theme: Theme
   tui: TUI
-  onFinish: (r: Result | null) => void
+  onFinish: (r: QuestionResult[] | null) => void
   subagent: boolean
 }): QuestionnaireComponent {
   const state = createQuestionnaireState({ params, theme, tui })

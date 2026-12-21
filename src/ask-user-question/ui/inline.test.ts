@@ -30,7 +30,11 @@ const stubParams = (): QuestionParamsSchema => ({
     {
       question: 'Pick one',
       header: 'Tab',
-      options: [{ label: 'A' }, { label: 'B' }],
+      multiSelect: false,
+      options: [
+        { label: 'A', description: 'first option' },
+        { label: 'B', description: 'second option' },
+      ],
     },
   ],
 })

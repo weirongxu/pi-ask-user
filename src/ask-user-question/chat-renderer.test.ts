@@ -1,9 +1,13 @@
 import type { AgentToolResult } from '@earendil-works/pi-coding-agent'
 import { describe, expect, it } from 'vitest'
 
-import { AskCallComponent, AskResultComponent } from './chat-renderer.js'
-import type { QuestionParamsSchema, Result } from './schema.js'
-import { createAskUserTool, type AskDetails } from './tool.js'
+import {
+  AskCallComponent,
+  AskResultComponent,
+  answerInline,
+} from './chat-renderer.js'
+import type { QuestionParamsSchema, QuestionResult } from './schema.js'
+import { createAskUserTool, toToolResult, type AskDetails } from './tool.js'
 import { createStubTheme, stripAnsi } from './ui/test-theme.js'
 
 const theme = createStubTheme()
@@ -11,13 +15,20 @@ const theme = createStubTheme()
 const question1 = {
   question: 'Pick one',
   header: 'Tab',
-  options: [{ label: 'alpha', description: 'first option' }, { label: 'beta' }],
+  multiSelect: false,
+  options: [
+    { label: 'alpha', description: 'first option' },
+    { label: 'beta', description: 'second option' },
+  ],
 }
 
 const question2 = {
   question: 'Pick many',
   header: 'Multi',
-  options: [{ label: 'one' }, { label: 'two' }],
+  options: [
+    { label: 'one', description: 'first option' },
+    { label: 'two', description: 'second option' },
+  ],
   multiSelect: true,
 }
 
@@ -25,29 +36,34 @@ const params: QuestionParamsSchema = {
   questions: [question1, question2],
 }
 
-const answer: Result = {
-  results: [
-    {
-      question: question1,
-      answer: {
-        otherCustomText: undefined,
-        selected: [{ checked: true, note: 'my note' }, { checked: false }],
-      },
+const answer: QuestionResult[] = [
+  {
+    question: question1,
+    answer: {
+      otherContent: undefined,
+      selected: [
+        { label: 'alpha', checked: true, note: 'my note' },
+        { label: 'beta', checked: false },
+      ],
     },
-    {
-      question: question2,
-      answer: {
-        otherCustomText: 'freeform',
-        selected: [{ checked: false }, { checked: true }],
-      },
+  },
+  {
+    question: question2,
+    answer: {
+      otherContent: 'freeform',
+      selected: [
+        { label: 'one', checked: false },
+        { label: 'two', checked: true },
+      ],
     },
-  ],
-  cancelled: false,
-}
+  },
+]
+
+const resultText = ['Pick one: alpha', 'Pick many: two, freeform'].join('\n')
 
 const okResult: AgentToolResult<AskDetails> = {
-  content: [{ type: 'text', text: JSON.stringify(answer) }],
-  details: { kind: 'ok', results: answer.results },
+  content: [{ type: 'text', text: resultText }],
+  details: { kind: 'ok', results: answer },
 }
 
 const cancelledResult: AgentToolResult<AskDetails> = {
@@ -82,82 +98,89 @@ function render(comp: AskCallComponent | AskResultComponent): string {
 }
 
 describe('AskCallComponent', () => {
-  it('renders a collapsed count line', () => {
-    const comp = new AskCallComponent({ args: params, expanded: false, theme })
-    expect(render(comp)).toBe('ask_user_question 2 questions')
+  it('renders a single title line with the question count', () => {
+    const comp = new AskCallComponent(theme, { args: params, expanded: false })
+    expect(render(comp)).toBe('ASK USER QUESTION (2)')
   })
 
-  it('renders expanded question text and all option labels', () => {
-    const comp = new AskCallComponent({ args: params, expanded: false, theme })
-    comp.setExpanded(true)
-    const out = render(comp)
-    expect(out).toContain('Pick one')
-    expect(out).toContain('Pick many')
-    expect(out).toContain('alpha')
-    expect(out).toContain('first option')
-    expect(out).toContain('beta')
-    expect(out).toContain('one')
-    expect(out).toContain('two')
+  it('renders a single question count', () => {
+    const comp = new AskCallComponent(theme, {
+      args: { questions: [question1] },
+      expanded: false,
+    })
+    expect(render(comp)).toBe('ASK USER QUESTION (1)')
   })
 
-  it('is idempotent when setExpanded(true) is called twice', () => {
-    const comp = new AskCallComponent({ args: params, expanded: false, theme })
-    comp.setExpanded(true)
+  it('is idempotent when reuse with same params is called twice', () => {
+    const comp = new AskCallComponent(theme, { args: params, expanded: false })
     const first = render(comp)
-    comp.setExpanded(true)
+    comp.reuse({ args: params, expanded: false })
     expect(render(comp)).toBe(first)
   })
 
-  it('collapses again after setExpanded(false)', () => {
-    const comp = new AskCallComponent({ args: params, expanded: true, theme })
-    comp.setExpanded(false)
-    expect(render(comp)).toBe('ask_user_question 2 questions')
+  it('never renders question text or option labels', () => {
+    const comp = new AskCallComponent(theme, { args: params, expanded: false })
+    const out = render(comp)
+    expect(out).not.toContain('Pick one')
+    expect(out).not.toContain('alpha')
   })
 
-  it('renders expanded when constructed with expanded: true', () => {
-    const comp = new AskCallComponent({ args: params, expanded: true, theme })
-    expect(render(comp)).toContain('alpha')
+  it('renders the expanded pending view without title', () => {
+    const comp = new AskCallComponent(theme, { args: params, expanded: true })
+    const out = render(comp)
+    expect(out).not.toContain('ASK USER QUESTION')
+    expect(out).toContain('Tab\nPick one')
+    expect(out).toContain('Multi\nPick many')
+    const expandedLines = out.split('\n')
+    expect(expandedLines).toContain('  ○ 1. alpha')
+    expect(expandedLines).toContain('  ○ 2. beta')
+    expect(expandedLines).toContain('  □ 1. one')
+    expect(expandedLines).toContain('  □ 2. two')
+    expect(out).toContain('first option')
+    expect(out).not.toContain('Note:')
+    expect(out).not.toContain('Other:')
   })
 
-  it('does not produce lines wider than the given width', () => {
-    const comp = new AskCallComponent({ args: params, expanded: true, theme })
-    for (const width of [20, 40, 120]) {
-      for (const line of comp.render(width)) {
-        expect(stripAnsi(line).length).toBeLessThanOrEqual(width)
-      }
-    }
+  it('toggles between expanded and collapsed via reuse', () => {
+    const comp = new AskCallComponent(theme, { args: params, expanded: false })
+    comp.reuse({ args: params, expanded: true })
+    let out = render(comp)
+    expect(out).not.toContain('ASK USER QUESTION')
+    expect(out).toContain('Pick one')
+    comp.reuse({ args: params, expanded: false })
+    out = render(comp)
+    expect(out).toBe('ASK USER QUESTION (2)')
   })
 })
 
 describe('AskResultComponent', () => {
-  it('renders a collapsed single-line summary using the first question', () => {
-    const comp = new AskResultComponent({
+  it('renders one collapsed line per question with both headers', () => {
+    const comp = new AskResultComponent(theme, {
       result: okResult,
       expanded: false,
-      theme,
     })
     const out = render(comp)
-    expect(out).toContain('✓ Pick one: alpha')
-    expect(out).toContain('(+1)')
-    // Must not leak unselected option labels into the collapsed view.
+    expect(out).toBe('● Tab: alpha\n■ Multi: two, freeform') // Must not leak unselected option labels into the collapsed view.
     expect(out).not.toContain('beta')
-    expect(out).not.toContain(' two')
-    expect(out.split('\n')).toHaveLength(1)
+    expect(out).not.toContain('one')
   })
 
   it('renders expanded selections, note, and custom text', () => {
-    const comp = new AskResultComponent({
+    const comp = new AskResultComponent(theme, {
       result: okResult,
       expanded: false,
-      theme,
     })
-    comp.setExpanded(true)
+    comp.reuse({ result: okResult, expanded: true })
     const out = render(comp)
-    expect(out).toContain('✓ alpha')
-    expect(out).toContain('· beta')
-    expect(out).toContain('📝 my note')
-    expect(out).toContain('✎ freeform')
-    expect(out).toContain('(wrote)')
+    expect(out).toContain('Tab\nPick one')
+    expect(out).toContain('Multi\nPick many')
+    const expandedLines = out.split('\n')
+    expect(expandedLines).toContain('  ● 1. alpha')
+    expect(expandedLines).toContain('  ○ 2. beta')
+    expect(expandedLines).toContain('  ■ 2. two')
+    expect(expandedLines.some((l) => l.endsWith('Note: my note'))).toBe(true)
+    expect(expandedLines.some((l) => l.endsWith('Other: freeform'))).toBe(true)
+    expect(out).not.toContain('(wrote)')
   })
 
   it('always renders custom text line', () => {
@@ -169,85 +192,102 @@ describe('AskResultComponent', () => {
           {
             question: question1,
             answer: {
-              otherCustomText: 'alpha',
-              selected: [{ checked: true }, { checked: false }],
+              otherContent: 'alpha',
+              selected: [
+                { label: 'alpha', checked: true },
+                { label: 'beta', checked: false },
+              ],
             },
           },
         ],
       },
     }
-    const comp = new AskResultComponent({
+    const comp = new AskResultComponent(theme, {
       result: withOtherLabel,
       expanded: true,
-      theme,
     })
     const out = render(comp)
-    expect(out).toContain('✓ alpha')
-    expect(out).toContain('✎ alpha')
+    expect(out).toContain('● 1. alpha')
+    expect(out).toContain('Other: alpha')
   })
 
   it('renders cancelled results as a single warning line', () => {
-    const comp = new AskResultComponent({
+    const comp = new AskResultComponent(theme, {
       result: cancelledResult,
       expanded: true,
-      theme,
     })
     expect(render(comp)).toBe('Cancelled')
   })
 
   it('renders error results as a warning message', () => {
-    const comp = new AskResultComponent({
+    const comp = new AskResultComponent(theme, {
       result: errorResult,
       expanded: true,
-      theme,
     })
     expect(render(comp)).toBe('Error: boom')
   })
 
   it('flattens each foreign details text block to its own warning line', () => {
-    const comp = new AskResultComponent({
+    const comp = new AskResultComponent(theme, {
       result: foreignResult,
       expanded: false,
-      theme,
     })
     expect(render(comp)).toBe('legacy multi line\nsecond block')
   })
 })
 
-describe('AskCallComponent width and args handling', () => {
-  it('fully restores content after a width shrink then grow', () => {
-    const comp = new AskCallComponent({ args: params, expanded: true, theme })
-    const before = comp
-      .render(80)
-      .map((line) => stripAnsi(line).trimEnd())
-      .join('\n')
-    comp.render(10)
-    const after = comp
-      .render(80)
-      .map((line) => stripAnsi(line).trimEnd())
-      .join('\n')
-    expect(after).toBe(before)
-    expect(after).toContain('Pick one')
+describe('answerInline', () => {
+  it('joins selected labels and otherContent', () => {
+    expect(
+      answerInline({
+        answer: {
+          otherContent: 'my own words',
+          selected: [
+            { label: 'alpha', checked: true, note: 'my note' },
+            { label: 'beta', checked: true },
+          ],
+        },
+      }),
+    ).toBe('alpha, beta, my own words')
   })
 
-  it('setArgs is idempotent for equal args and updates changed args', () => {
-    const comp = new AskCallComponent({ args: params, expanded: false, theme })
-    comp.setArgs(params)
-    expect(render(comp)).toBe('ask_user_question 2 questions')
+  it('falls back to otherContent alone when nothing is selected', () => {
+    expect(
+      answerInline({
+        answer: {
+          otherContent: 'freeform only',
+          selected: [
+            { label: 'alpha', checked: false },
+            { label: 'beta', checked: false },
+          ],
+        },
+      }),
+    ).toBe('freeform only')
+  })
+
+  it('returns an empty string when nothing is answered', () => {
+    expect(
+      answerInline({
+        answer: {
+          otherContent: undefined,
+          selected: [
+            { label: 'alpha', checked: false },
+            { label: 'beta', checked: false },
+          ],
+        },
+      }),
+    ).toBe('')
+  })
+})
+
+describe('AskCallComponent args handling', () => {
+  it('reuse is idempotent for equal args and updates changed args', () => {
+    const comp = new AskCallComponent(theme, { args: params, expanded: false })
+    comp.reuse({ args: params, expanded: false })
+    expect(render(comp)).toBe('ASK USER QUESTION (2)')
     const single: QuestionParamsSchema = { questions: [question1] }
-    comp.setArgs(single)
-    expect(render(comp)).toBe('ask_user_question 1 question')
-  })
-
-  it('renders expanded questions with empty option arrays without throwing', () => {
-    const empty: QuestionParamsSchema = {
-      questions: [
-        { question: 'Nothing to pick', header: 'Empty', options: [] },
-      ],
-    }
-    const comp = new AskCallComponent({ args: empty, expanded: true, theme })
-    const out = render(comp)
-    expect(out).toContain('Nothing to pick')
+    comp.reuse({ args: single, expanded: false })
+    expect(render(comp)).toBe('ASK USER QUESTION (1)')
   })
 })
 
@@ -256,13 +296,14 @@ describe('renderCall lastComponent reuse', () => {
   // ToolRenderContext (only lastComponent/expanded matter here).
   const makeCtx = (
     lastComponent: Ctx['lastComponent'],
-    expanded: boolean,
+    expanded = false,
   ): Ctx => {
     // JSON.parse yields `any`, so this assignment needs no cast; the
     // component reference is kept as-is (not serialized).
-    const ctx: Ctx = JSON.parse('{"args":{},"toolCallId":"call-1"}')
+    const ctx: Ctx = JSON.parse(
+      `{"args":{},"toolCallId":"call-1","expanded":${expanded}}`,
+    )
     ctx.lastComponent = lastComponent
-    ctx.expanded = expanded
     return ctx
   }
 
@@ -272,22 +313,107 @@ describe('renderCall lastComponent reuse', () => {
   type Ctx = Parameters<NonNullable<typeof tool.renderCall>>[2]
 
   it('returns the same component instance on the second render', () => {
-    const first = renderCall(params, theme, makeCtx(undefined, false))
-    const second = renderCall(params, theme, makeCtx(first, false))
+    const first = renderCall(params, theme, makeCtx(undefined))
+    const second = renderCall(params, theme, makeCtx(first))
     expect(second).toBe(first)
   })
 
-  it('propagates expand state and changed args through the reused component', () => {
-    const first = renderCall(params, theme, makeCtx(undefined, false))
-    const second = renderCall(params, theme, makeCtx(first, true))
+  it('propagates changed args through the reused component', () => {
+    const first = renderCall(params, theme, makeCtx(undefined))
+    const second = renderCall(params, theme, makeCtx(first))
     expect(second).toBe(first)
-    const out = second.render(80).map(stripAnsi).join('\n')
-    expect(out).toContain('Pick one')
     const single: QuestionParamsSchema = { questions: [question1] }
-    const third = renderCall(single, theme, makeCtx(first, true))
+    const third = renderCall(single, theme, makeCtx(first))
     expect(third).toBe(first)
-    expect(third.render(80).map(stripAnsi).join('\n')).not.toContain(
-      'Pick many',
+    expect(third.render(80).map(stripAnsi).join('\n')).toContain('(1)')
+  })
+
+  it('renders the expanded view when ctx.expanded is true', () => {
+    const first = renderCall(params, theme, makeCtx(undefined, true))
+    const out = first.render(80).map(stripAnsi).join('\n')
+    expect(out).not.toContain('ASK USER QUESTION')
+    expect(out).toContain('Pick one')
+  })
+})
+
+describe('toToolResult text content', () => {
+  const single = {
+    question: 'Pick one',
+    header: 'Tab',
+    multiSelect: false,
+    options: [
+      { label: 'alpha', description: 'first option' },
+      { label: 'beta', description: 'second option' },
+    ],
+  }
+  const multi = {
+    question: 'Pick many',
+    header: 'Multi',
+    multiSelect: true,
+    options: [
+      { label: 'one', description: 'first option' },
+      { label: 'two', description: 'second option' },
+    ],
+  }
+  const other = {
+    question: 'Explain',
+    header: 'Other',
+    multiSelect: false,
+    options: [
+      { label: 'a', description: 'first option' },
+      { label: 'b', description: 'second option' },
+    ],
+  }
+
+  it('renders plain label, other custom text, and joined selections', () => {
+    const result = toToolResult([
+      {
+        question: single,
+        answer: {
+          otherContent: undefined,
+          selected: [
+            { label: 'alpha', checked: true },
+            { label: 'beta', checked: false },
+          ],
+        },
+      },
+      {
+        question: single,
+        answer: {
+          otherContent: undefined,
+          selected: [{ label: 'alpha', checked: true, note: 'my note' }],
+        },
+      },
+      {
+        question: other,
+        answer: {
+          otherContent: 'freeform',
+          selected: [
+            { label: 'a', checked: false },
+            { label: 'b', checked: false },
+          ],
+        },
+      },
+      {
+        question: multi,
+        answer: {
+          otherContent: undefined,
+          selected: [
+            { label: 'one', checked: true },
+            { label: 'two', checked: true },
+          ],
+        },
+      },
+    ])
+    const text =
+      result.content[0]?.type === 'text' ? result.content[0].text : ''
+    expect(text).toBe(
+      [
+        'Pick one: alpha',
+        'Pick one: alpha',
+        'Explain: freeform',
+        'Pick many: one, two',
+      ].join('\n'),
     )
   })
 })

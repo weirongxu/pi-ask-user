@@ -2,6 +2,7 @@ import type { Theme } from '@earendil-works/pi-coding-agent'
 import { visibleWidth } from '@earendil-works/pi-tui'
 
 import { truncateText } from '../../utils/text.js'
+import { glyphChar } from '../render-utils.js'
 
 type Side = 'left' | 'right'
 
@@ -97,14 +98,8 @@ export class Tabs {
   private tabLabel = (i: number): string => {
     const item = this.items[i]
     const answered = item?.answered ?? false
-    const glyph = item?.multiSelect
-      ? answered
-        ? '■'
-        : '□'
-      : answered
-        ? '●'
-        : '○'
-    return `[${glyph} ${item?.name ?? ''}]`
+    const multi = item?.multiSelect ?? false
+    return `[${glyphChar({ multi, checked: answered })} ${item?.name ?? ''}]`
   }
 
   private currentPart = (): string =>

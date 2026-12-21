@@ -40,29 +40,41 @@ const stubTerminal = (): Terminal => ({
   setProgramStatus: () => {},
 })
 
-// Two questions -> pinned title is the 2-line tab block + rule; state
-// auto-appends an "Other:" option to each question.
+// Two questions -> pinned title is the 2-line tab block + rule.
 const makeParams = (): QuestionParamsSchema => ({
   questions: [
     {
       question: 'Pick one',
       header: 'Tab A',
+      multiSelect: false,
       options: Array.from({ length: 5 }, (_, i) => ({
         label: `Option ${i + 1}`,
+        description: `Description ${i + 1}`,
       })),
     },
     {
       question: 'Pick another',
       header: 'Tab B',
+      multiSelect: false,
       options: [
-        { label: 'A', preview: 'A preview text' },
-        { label: 'B', preview: 'B preview text' },
+        {
+          label: 'A',
+          description: 'first option',
+          preview: 'A preview text',
+        },
+        {
+          label: 'B',
+          description: 'second option',
+          preview: 'B preview text',
+        },
       ],
     },
   ],
 })
 
-const makePane = (): {
+const makePane = (
+  subagent = false,
+): {
   pane: QuestionPaneComponent
   state: QuestionnaireState
 } => {
@@ -74,7 +86,7 @@ const makePane = (): {
     tui: new TuiMainScreen(stubTerminal()),
   })
   return {
-    pane: new QuestionPaneComponent({ state, params, theme, subagent: false }),
+    pane: new QuestionPaneComponent({ state, params, theme, subagent }),
     state,
   }
 }
@@ -107,7 +119,7 @@ describe('QuestionPaneComponent', () => {
   })
   it('shows the preview-aware hint in the footer when a preview is focused', () => {
     const { pane, state } = makePane()
-    state.cursor.questionIndex = 1
+    state.questionIndex = 1
     const rendered = pane.render(120, 12)
 
     const footer = rendered.slice(-FOOTER_LINES).join('\n')
@@ -132,7 +144,7 @@ describe('QuestionPaneComponent', () => {
     const { pane, state } = makePane()
     const first = pane.render(120, 12)
 
-    state.cursor.optionIndex = 4
+    state.curQuestion.optionIndex = 4
     const scrolled = pane.render(120, 12)
     expect(scrolled).toHaveLength(first.length)
     expect(scrolled.slice(0, PINNED_LINES)).toEqual(
@@ -167,7 +179,7 @@ describe('QuestionPaneComponent', () => {
     const { pane, state } = makePane()
     pane.render(120, 12)
 
-    state.cursor.optionIndex = 4
+    state.curQuestion.optionIndex = 4
     const scrolled = pane.render(120, 12)
     const body = scrolled.slice(PINNED_LINES, -FOOTER_LINES)
     // Scrollable body: height is constant (= viewport budget) and every
@@ -188,12 +200,12 @@ describe('QuestionPaneComponent', () => {
 
   it('strips the reverse-video cursor of an unfocused Other editor', () => {
     const { pane, state } = makePane()
-    const other = state.curQuestion.question.options.length - 1
-    state.cursor.optionIndex = other
-    state.curQuestion.customEditor.setText('hi')
+    const other = state.curQuestion.question.options.length
+    state.curQuestion.optionIndex = other
+    state.curQuestion.editors.other.setText('hi')
 
-    state.cursor.optionIndex = 0
-    const rendered = pane.render(120, 12)
+    state.curQuestion.optionIndex = 0
+    const rendered = pane.render(120, 24)
 
     assertNoCursorArtifacts(rendered)
     // The blank cursor degrades to a plain space right after the text.
@@ -203,12 +215,12 @@ describe('QuestionPaneComponent', () => {
 
   it('keeps the character under an unfocused Other editor cursor', () => {
     const { pane, state } = makePane()
-    const other = state.curQuestion.question.options.length - 1
-    state.cursor.optionIndex = other
-    state.curQuestion.customEditor.setText('hi')
-    state.curQuestion.customEditor.handleInput('\x1b[D')
+    const other = state.curQuestion.question.options.length
+    state.curQuestion.optionIndex = other
+    state.curQuestion.editors.other.setText('hi')
+    state.curQuestion.editors.other.handleInput('\x1b[D')
 
-    state.cursor.optionIndex = 0
+    state.curQuestion.optionIndex = 0
     const rendered = pane.render(120, 12)
 
     assertNoCursorArtifacts(rendered)
@@ -217,12 +229,12 @@ describe('QuestionPaneComponent', () => {
 
   it('hides the empty unfocused Other editor even when the editor holds focus', () => {
     const { pane, state } = makePane()
-    const other = state.curQuestion.question.options.length - 1
-    state.cursor.optionIndex = other
-    state.curQuestion.customEditor.focused = true
-    state.cursor.optionIndex = 0
+    const other = state.curQuestion.question.options.length
+    state.curQuestion.optionIndex = other
+    state.curQuestion.editors.other.focused = true
+    state.curQuestion.optionIndex = 0
 
-    const rendered = pane.render(120, 12)
+    const rendered = pane.render(120, 24)
 
     assertNoCursorArtifacts(rendered)
     const otherRows = rendered.filter((line) =>
@@ -233,11 +245,40 @@ describe('QuestionPaneComponent', () => {
     expect(plain.replace(/[░▐]$/, '').trimEnd()).toBe('  ○ Other:')
   })
 
+  it('pins the subagent badge between rule and body, outside scroll', () => {
+    const { pane } = makePane(true)
+    const rendered = pane.render(120, 12)
+
+    const ruleIndex = rendered.findIndex((line) =>
+      stripAnsi(line).includes('─'),
+    )
+    // Title block: 1 tab line + Pane-drawn rule, no badge among them.
+    const titleLines = rendered.slice(0, ruleIndex + 1).map(stripAnsi)
+    expect(titleLines).toHaveLength(2)
+    expect(stripAnsi(rendered[ruleIndex + 1] ?? '').trim()).toBe('subagent')
+    const questionIndex = rendered.findIndex((line) =>
+      stripAnsi(line).includes('Pick one'),
+    )
+    expect(questionIndex).toBeGreaterThan(ruleIndex + 1)
+    expect(stripAnsi(rendered[questionIndex] ?? '')).not.toContain('subagent')
+  })
+
+  it('omits the subagent badge when subagent is false', () => {
+    const { pane } = makePane(false)
+    const rendered = pane.render(120, 12)
+
+    expect(
+      rendered
+        .slice(0, PINNED_LINES)
+        .some((line) => stripAnsi(line).includes('subagent')),
+    ).toBe(false)
+  })
+
   it('keeps the cursor marker while editing the Other editor', () => {
     const { pane, state } = makePane()
-    const other = state.curQuestion.question.options.length - 1
-    state.cursor.optionIndex = other
-    state.curQuestion.customEditor.focused = true
+    const other = state.curQuestion.question.options.length
+    state.curQuestion.optionIndex = other
+    state.curQuestion.editors.other.focused = true
 
     const rendered = pane.render(120, 12)
 

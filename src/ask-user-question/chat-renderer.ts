@@ -1,198 +1,101 @@
 import type { AgentToolResult } from '@earendil-works/pi-coding-agent'
 import type { Theme } from '@earendil-works/pi-coding-agent'
-import { Container, type Component, Text } from '@earendil-works/pi-tui'
+import { Container, Text } from '@earendil-works/pi-tui'
 
 import { flattenToSingleLine, truncateText } from '../utils/text.js'
-import type { QuestionParamsSchema, QuestionResult } from './schema.js'
+import { wrapPrefixed } from '../utils/tui.js'
+import { QuestionRender } from './render-utils.js'
+import {
+  type Answer,
+  type AnswerSelection,
+  type QuestionSchema,
+  type QuestionParamsSchema,
+  type QuestionResult,
+} from './schema.js'
 import type { AskDetails } from './tool.js'
 
-// Pure render functions: they map (data, theme, expanded, width) to styled
-// lines. Keeping them free of component state makes them easy to test.
-
-/** Collapsed call line: `ask_user_question N question(s)`. */
-export function renderCallCollapsed(
-  args: QuestionParamsSchema,
-  theme: Theme,
-): string[] {
-  const count = args.questions.length
-  return [
-    theme.fg('toolTitle', theme.bold('ask_user_question ')) +
-      theme.fg('muted', `${count} question${count === 1 ? '' : 's'}`),
-  ]
-}
-
-/** Expanded call lines: title, then each question with its options. */
-export function renderCallExpanded(
-  args: QuestionParamsSchema,
-  theme: Theme,
-): string[] {
-  const lines: string[] = [
-    theme.fg('toolTitle', theme.bold('ask_user_question')),
-  ]
-  for (const q of args.questions) {
-    lines.push(theme.fg('accent', theme.bold(flattenToSingleLine(q.header))))
-    const multi = q.multiSelect === true ? theme.fg('muted', ' (multi)') : ''
-    lines.push(`${flattenToSingleLine(q.question)}${multi}`)
-    for (const option of q.options) {
-      let line = `  ${theme.fg('muted', '•')} ${option.label}`
-      if (option.description !== undefined) {
-        line += ` ${theme.fg('dim', flattenToSingleLine(option.description))}`
-      }
-      lines.push(line)
-    }
+export function answerInline({ answer }: { answer: Answer }): string {
+  const parts: string[] = []
+  for (const sel of answer.selected) {
+    if (!sel.checked) continue
+    parts.push(sel.label)
   }
-  return lines
+  if (answer.otherContent !== undefined) {
+    parts.push(`Other: ${answer.otherContent}`)
+  }
+  return flattenToSingleLine(parts.join(', '))
 }
 
-/** Collapsed result line for a successful run: first question + `(+N)`. */
-function renderResultOkCollapsed(
-  results: QuestionResult[],
-  theme: Theme,
-): string[] {
-  const head = results[0]
-  if (!head) return [theme.fg('warning', '(no results)')]
-  const a = head.answer
-  const value =
-    a.otherCustomText ??
-    a.selected
-      .flatMap((s, i) =>
-        s.checked && head.question.options[i]
-          ? [head.question.options[i].label]
-          : [],
+function buildPendingResults({
+  questions,
+}: {
+  questions: QuestionSchema[]
+}): QuestionResult[] {
+  const results: QuestionResult[] = []
+  for (const question of questions) {
+    const selected: AnswerSelection[] = []
+    for (const option of question.options) {
+      selected.push({ label: option.label, checked: false })
+    }
+    results.push({ question, answer: { otherContent: undefined, selected } })
+  }
+  return results
+}
+
+function renderAsk({
+  results,
+  expanded,
+  theme,
+  width,
+}: {
+  results: QuestionResult[]
+  expanded: boolean
+  theme: Theme
+  width: number
+}): string[] {
+  if (!expanded) {
+    const lines: string[] = []
+    for (const { question, answer } of results) {
+      const qr = new QuestionRender(theme, question)
+      lines.push(
+        `${qr.glyph(true)} ${qr.questionHeader()}${theme.fg('muted', ': ')}${answerInline({ answer })}`,
       )
-      .join(', ')
-  const extra =
-    results.length > 1 ? theme.fg('muted', ` (+${results.length - 1})`) : ''
-  let prefix = ''
-  if (a.otherCustomText !== undefined) {
-    prefix = '(wrote) '
-  } else if (head.question.multiSelect === true) {
-    prefix = '(multi) '
-  }
-  return [
-    `${theme.fg('success', '✓ ')}${theme.fg('muted', `${head.question.question}: `)}${theme.fg('accent', prefix + value)}${extra}`,
-  ]
-}
-
-/** Expanded result lines for a successful run: per question and option. */
-function renderResultOkExpanded(
-  results: QuestionResult[],
-  theme: Theme,
-): string[] {
-  const lines: string[] = []
-  for (const r of results) {
-    const q = r.question
-    const a = r.answer
-    let marker = ''
-    if (a.otherCustomText !== undefined) {
-      marker = theme.fg('muted', ' (wrote)')
-    } else if (q.multiSelect === true) {
-      marker = theme.fg('muted', ' (multi)')
     }
-    lines.push(
-      `${theme.fg('success', '✓ ')}${flattenToSingleLine(q.question)}${marker}`,
-    )
-    for (const [i, option] of q.options.entries()) {
-      const sel = a.selected[i]
-      if (sel?.checked) {
+    return lines
+  } else {
+    const lines: string[] = []
+    for (const { question, answer } of results) {
+      const qr = new QuestionRender(theme, question)
+      lines.push(
+        qr.questionHeader(),
+        ...wrapPrefixed('', qr.questionTitle(), width),
+      )
+      for (const [j, sel] of answer.selected.entries()) {
         lines.push(
-          `  ${theme.fg('success', '✓')} ${theme.fg('accent', option.label)}`,
-        )
-      } else {
-        lines.push(`  ${theme.fg('dim', '·')} ${theme.fg('dim', option.label)}`)
-      }
-      if (sel?.note !== undefined) {
-        lines.push(
-          `    ${theme.fg('dim', `📝 ${flattenToSingleLine(sel.note)}`)}`,
+          ...wrapPrefixed(
+            `  ${qr.glyph(sel.checked)} `,
+            qr.optionLabel(j, false),
+            width,
+          ),
+          ...qr.optionDescription(j, width),
+          ...qr.optionNote(sel.note, width),
         )
       }
-    }
-    if (a.otherCustomText !== undefined) {
-      lines.push(`  ${theme.fg('accent', `✎ ${a.otherCustomText}`)}`)
-    }
-  }
-  return lines
-}
-
-/** Result lines for any state (collapsed or expanded). */
-export function renderResultLines(
-  result: AgentToolResult<AskDetails>,
-  theme: Theme,
-  expanded: boolean,
-): string[] {
-  const details = result.details
-  switch (details.kind) {
-    case 'cancelled':
-      return [theme.fg('warning', 'Cancelled')]
-    case 'error':
-      return [theme.fg('warning', details.message)]
-    case 'ok':
-      return expanded
-        ? renderResultOkExpanded(details.results, theme)
-        : renderResultOkCollapsed(details.results, theme)
-    default: {
-      // Foreign details (not produced by this tool version): fall back to
-      // the raw text content, one warning line per text block.
-      const lines: string[] = []
-      for (const item of result.content) {
-        if (item.type === 'text') lines.push(flattenToSingleLine(item.text))
+      if (answer.otherContent !== undefined) {
+        lines.push(...qr.optionOther(answer.otherContent, width))
       }
-      if (lines.length === 0) lines.push('(no content)')
-      return lines.map((line) => theme.fg('warning', line))
     }
+    return lines
   }
 }
 
-/** Truncate each rendered line to the current terminal width. */
-function fitLines(lines: string[], width: number): string[] {
-  // Width 0 means "not rendered yet"; the render(width) override rebuilds
-  // with the real width before anything is drawn.
-  if (width <= 0) return lines
-  return lines.map((line) => truncateText(line, width))
-}
-
-function makeText(lines: string[]): Component {
-  return new Text(lines.join('\n'), 0, 0)
-}
-
-/**
- * Component rendering the ask_user_question tool call. Supports host-driven
- * expand/collapse via setExpanded(); the host owns the interaction.
- */
-export class AskCallComponent extends Container {
-  #args: QuestionParamsSchema
-  #expanded: boolean
-  #theme: Theme
+abstract class AskComponent extends Container {
+  protected theme: Theme
   #width = 0
 
-  constructor({
-    args,
-    expanded,
-    theme,
-  }: {
-    args: QuestionParamsSchema
-    expanded: boolean
-    theme: Theme
-  }) {
+  constructor(theme: Theme) {
     super()
-    this.#args = args
-    this.#expanded = expanded
-    this.#theme = theme
-    this.rebuild()
-  }
-
-  setExpanded(expanded: boolean): void {
-    if (this.#expanded === expanded) return
-    this.#expanded = expanded
-    this.rebuild()
-  }
-
-  // Args may be re-parsed by the host on every render; only rebuild when the
-  // serialized form actually differs.
-  setArgs(args: QuestionParamsSchema): void {
-    if (JSON.stringify(args) === JSON.stringify(this.#args)) return
-    this.#args = args
-    this.rebuild()
+    this.theme = theme
   }
 
   override render(width: number): string[] {
@@ -205,56 +108,97 @@ export class AskCallComponent extends Container {
 
   rebuild(): void {
     this.clear()
-    const lines = this.#expanded
-      ? renderCallExpanded(this.#args, this.#theme)
-      : renderCallCollapsed(this.#args, this.#theme)
-    this.addChild(makeText(fitLines(lines, this.#width)))
+    const raw = this.lines(this.#width)
+    // Width 0 means "not rendered yet"; skip truncation.
+    const lines =
+      this.#width > 0 ? raw.map((line) => truncateText(line, this.#width)) : raw
+    this.addChild(new Text(lines.join('\n'), 0, 0))
+  }
+
+  protected abstract lines(width: number): string[]
+}
+
+export interface AskParams {
+  args: QuestionParamsSchema
+  expanded: boolean
+}
+
+export class AskCallComponent extends AskComponent {
+  #params: AskParams
+
+  constructor(theme: Theme, askParams: AskParams) {
+    super(theme)
+    this.#params = askParams
+    this.rebuild()
+  }
+
+  reuse(params: AskParams): void {
+    this.#params = params
+    this.rebuild()
+  }
+
+  protected lines(width: number): string[] {
+    if (this.#params.expanded) {
+      return renderAsk({
+        results: buildPendingResults({
+          questions: this.#params.args.questions,
+        }),
+        expanded: true,
+        theme: this.theme,
+        width,
+      })
+    }
+    return [
+      `${this.theme.fg('toolTitle', this.theme.bold('ASK USER QUESTION'))} ${this.theme.fg('muted', `(${this.#params.args.questions.length})`)}`,
+    ]
   }
 }
 
-/**
- * Component rendering the ask_user_question tool result. Supports
- * host-driven expand/collapse via setExpanded().
- */
-export class AskResultComponent extends Container {
-  #result: AgentToolResult<AskDetails>
-  #expanded: boolean
-  #theme: Theme
-  #width = 0
+export interface AskResultParams {
+  result: AgentToolResult<AskDetails>
+  expanded: boolean
+}
 
-  constructor({
-    result,
-    expanded,
-    theme,
-  }: {
-    result: AgentToolResult<AskDetails>
-    expanded: boolean
-    theme: Theme
-  }) {
-    super()
-    this.#result = result
-    this.#expanded = expanded
-    this.#theme = theme
+export class AskResultComponent extends AskComponent {
+  #params: AskResultParams
+
+  constructor(theme: Theme, askParams: AskResultParams) {
+    super(theme)
+    this.#params = askParams
     this.rebuild()
   }
 
-  setExpanded(expanded: boolean): void {
-    if (this.#expanded === expanded) return
-    this.#expanded = expanded
+  reuse(params: AskResultParams): void {
+    this.#params = params
     this.rebuild()
   }
 
-  override render(width: number): string[] {
-    if (width !== this.#width) {
-      this.#width = width
-      this.rebuild()
+  protected lines(width: number): string[] {
+    const { result, expanded } = this.#params
+    const details = result.details
+    switch (details.kind) {
+      case 'cancelled':
+        return [this.theme.fg('warning', 'Cancelled')]
+      case 'error':
+        return [this.theme.fg('warning', details.message)]
+      case 'ok':
+        return renderAsk({
+          results: details.results,
+          expanded,
+          theme: this.theme,
+          width,
+        })
+      default:
+        return this.foreignLines()
     }
-    return super.render(width)
   }
 
-  rebuild(): void {
-    this.clear()
-    const lines = renderResultLines(this.#result, this.#theme, this.#expanded)
-    this.addChild(makeText(fitLines(lines, this.#width)))
+  private foreignLines(): string[] {
+    const lines: string[] = []
+    for (const item of this.#params.result.content) {
+      if (item.type === 'text') lines.push(flattenToSingleLine(item.text))
+    }
+    if (lines.length === 0) lines.push('(no content)')
+    return lines.map((line) => this.theme.fg('warning', line))
   }
 }

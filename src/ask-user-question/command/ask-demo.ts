@@ -1,12 +1,21 @@
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent'
+import type {
+  AgentToolResult,
+  ExtensionAPI,
+  Theme,
+} from '@earendil-works/pi-coding-agent'
 import type { ExtensionCommandContext } from '@earendil-works/pi-coding-agent'
+import { Box, Container, MouseRegion, Text } from '@earendil-works/pi-tui'
+import type { TuiMouseEvent } from '@earendil-works/pi-tui'
 
+import type { AskParams, AskResultParams } from '../chat-renderer.js'
+import { AskCallComponent, AskResultComponent } from '../chat-renderer.js'
 import { getConfigurationState } from '../config.js'
 import { isTuiOwnerSession } from '../owner.js'
 import type { QuestionParamsSchema } from '../schema.js'
+import { toToolResult, type AskDetails } from '../tool.js'
 import { runQuestionnaire } from '../ui/index.js'
 
-export const DEMO_PARAMS: QuestionParamsSchema = {
+const DEMO_PARAMS: QuestionParamsSchema = {
   questions: [
     {
       question: 'What feature do you want to test next?',
@@ -15,6 +24,7 @@ export const DEMO_PARAMS: QuestionParamsSchema = {
       options: [
         {
           label: 'Questionnaire UI',
+          description: 'Interactive TUI questionnaire',
           preview: `# Interactive TUI Component
 
 ## Core Features
@@ -32,6 +42,7 @@ export const DEMO_PARAMS: QuestionParamsSchema = {
         },
         {
           label: 'File commands',
+          description: 'File system operations',
           preview: `## File System Operations
 
 | Command | Description |
@@ -49,6 +60,7 @@ See [documentation](https://example.com/docs) for details.
         },
         {
           label: 'MCP tool integration',
+          description: 'External MCP server tools',
           preview: `# MCP Tool Integration
 
 Connect to external Model Context Protocol servers.
@@ -70,6 +82,7 @@ const tools = await mcp.listTools({
         },
         {
           label: 'Network tools',
+          description: 'Web search and fetch',
           preview: `## Network Tools
 
 ### Search
@@ -102,6 +115,7 @@ curl -H "Accept: text/html" https://example.com
         {
           label:
             'i18n 消息目录管理\ni18n message catalogs\n支持 JSON/YAML 双格式加载\n构建期合并与运行时懒加载\n含 fallback 链与区域回退策略\n可导出翻译覆盖率报告',
+          description: 'JSON/YAML catalogs with fallback chain',
           preview: `# Message Catalogs
 
 ## Overview
@@ -126,6 +140,7 @@ Load per-locale **JSON/YAML** catalogs at build time.
         {
           label:
             'RTL 布局全面支持\nRTL layout support for Arabic & Hebrew\n逻辑属性自动镜像图标与间距\n轮播/步进器方向自动翻转\n数字与 LTR 片段保持嵌入方向\n兼容 dir 属性切换的动态重排',
+          description: 'RTL mirroring for Arabic & Hebrew',
           preview: `# RTL Layout
 
 Right-to-left rendering for Arabic/Hebrew locales.
@@ -143,6 +158,7 @@ Right-to-left rendering for Arabic/Hebrew locales.
         {
           label:
             '复数规则与性别变体\nPlural rules & gender forms\nCLDR 复数类别完整覆盖\nselect/orientation 子句支持\nICU MessageFormat 兼容解析\n含运行时缓存与降级策略',
+          description: 'CLDR plural & gender variants',
         },
       ],
     },
@@ -153,6 +169,7 @@ Right-to-left rendering for Arabic/Hebrew locales.
       options: [
         {
           label: 'Intl.DateTimeFormat wrappers',
+          description: 'Use the platform Intl API',
           preview: `# Timezone Formatting
 
 Use the platform: \`Intl.DateTimeFormat\` with \`timeZone\`.
@@ -168,8 +185,14 @@ Use the platform: \`Intl.DateTimeFormat\` with \`timeZone\`.
 > Test around DST boundaries every release.
 `,
         },
-        { label: 'Library (date-fns-tz)' },
-        { label: 'Store UTC only, format client-side' },
+        {
+          label: 'Library (date-fns-tz)',
+          description: 'Use a dedicated timezone library',
+        },
+        {
+          label: 'Store UTC only, format client-side',
+          description: 'Keep storage simple, format locally',
+        },
       ],
     },
     {
@@ -177,9 +200,10 @@ Use the platform: \`Intl.DateTimeFormat\` with \`timeZone\`.
       header: 'keyboard-shortcuts-reference-and-migration-notes-for-v2',
       multiSelect: true,
       options: [
-        { label: 'Navigation keys' },
+        { label: 'Navigation keys', description: 'Arrow/tab navigation' },
         {
           label: 'Scrolling (list d/u, preview f/b)',
+          description: 'Half-page scrolling shortcuts',
           preview: `# Scrolling Shortcuts
 
 ## v2 Behavior
@@ -199,7 +223,10 @@ Use the platform: \`Intl.DateTimeFormat\` with \`timeZone\`.
 *Migration:* replaces v1's d/u preview scroll and 1-line-at-a-time j/k list scroll.
 `,
         },
-        { label: 'Note editing keys' },
+        {
+          label: 'Note editing keys',
+          description: 'Keys used while editing notes',
+        },
       ],
     },
     {
@@ -207,10 +234,10 @@ Use the platform: \`Intl.DateTimeFormat\` with \`timeZone\`.
       header: 'Mode',
       multiSelect: true,
       options: [
-        { label: 'Single select' },
-        { label: 'Multi toggle' },
-        { label: 'Custom input' },
-        { label: 'Tab switching' },
+        { label: 'Single select', description: 'Pick exactly one option' },
+        { label: 'Multi toggle', description: 'Toggle several options' },
+        { label: 'Custom input', description: 'Free-form answer via Other' },
+        { label: 'Tab switching', description: 'Move between question tabs' },
       ],
     },
     {
@@ -218,10 +245,10 @@ Use the platform: \`Intl.DateTimeFormat\` with \`timeZone\`.
       header: 'Env',
       multiSelect: true,
       options: [
-        { label: 'Local dev' },
-        { label: 'CI runner' },
-        { label: 'Staging' },
-        { label: 'Production' },
+        { label: 'Local dev', description: 'Developer machine' },
+        { label: 'CI runner', description: 'Automated CI environment' },
+        { label: 'Staging', description: 'Pre-production environment' },
+        { label: 'Production', description: 'Live environment' },
       ],
     },
     {
@@ -231,6 +258,7 @@ Use the platform: \`Intl.DateTimeFormat\` with \`timeZone\`.
       options: [
         {
           label: 'Yes, merge now',
+          description: 'Proceed with the merge right away',
           preview: `# Immediate Merge
 
 Proceed directly with merging the changes.
@@ -250,6 +278,7 @@ This action is *irreversible*.
         },
         {
           label: 'Review first',
+          description: 'Inspect changes before merging',
           preview: `## Review Workflow
 
 Examine the changes before merging.
@@ -270,6 +299,7 @@ See [review guide](https://example.com/review) for best practices.
         },
         {
           label: 'Iterate one more',
+          description: 'Refine once more before merging',
           preview: `# Iteration Cycle
 
 Refine before finalizing.
@@ -290,6 +320,7 @@ Return to development phase.
         },
         {
           label: 'Hold off',
+          description: 'Delay the merge for now',
           preview: `## Hold Operation
 
 Pause the merge process.
@@ -313,44 +344,176 @@ Changes remain in the current branch for later consideration.
   ],
 }
 
+const DEMO_CALL_ENTRY_CUSTOM_TYPE = 'ask-user-question-call'
+const DEMO_RESULT_ENTRY_CUSTOM_TYPE = 'ask-user-question-result'
+
+type DemoCallEntryData = QuestionParamsSchema
+type DemoResultEntryData = AgentToolResult<AskDetails>
+
+function appendDemoCallEntry(
+  pi: ExtensionAPI,
+  params: QuestionParamsSchema,
+): void {
+  pi.appendEntry<DemoCallEntryData>(DEMO_CALL_ENTRY_CUSTOM_TYPE, params)
+}
+
+function appendDemoResultEntry(
+  pi: ExtensionAPI,
+  result: AgentToolResult<AskDetails>,
+): void {
+  pi.appendEntry<DemoResultEntryData>(DEMO_RESULT_ENTRY_CUSTOM_TYPE, result)
+}
+
 async function runAskUserDemo(
   ctx: ExtensionCommandContext,
   events: ExtensionAPI['events'],
   pi: ExtensionAPI,
+  params: QuestionParamsSchema,
   subagent: boolean,
 ): Promise<void> {
-  const result = await runQuestionnaire({
+  appendDemoCallEntry(pi, params)
+
+  const results = await runQuestionnaire({
     ctx,
     events,
     id: 'ask-user-demo',
-    params: DEMO_PARAMS,
+    params,
     mode: getConfigurationState().configuration.mode,
     pi,
     subagent,
   })
 
-  if (result) {
-    ctx.ui.notify(`Answered: ${JSON.stringify(result)}`, 'info')
-  } else {
-    ctx.ui.notify('Ask cancelled', 'warning')
+  appendDemoResultEntry(pi, toToolResult(results))
+}
+
+function toggleExpanded<P extends { expanded: boolean }>(
+  event: TuiMouseEvent,
+  component: { reuse(params: P): void },
+  params: P,
+): { handled: true } | undefined {
+  if (event.type !== 'click' || event.button !== 'left') return undefined
+  params.expanded = !params.expanded
+  component.reuse(params)
+  return { handled: true }
+}
+
+class DemoCallComponent extends Container {
+  #call: AskCallComponent
+  #callParams: AskParams
+
+  constructor({
+    params,
+    expanded,
+    theme,
+  }: {
+    params: QuestionParamsSchema
+    expanded: boolean
+    theme: Theme
+  }) {
+    super()
+    this.#callParams = { args: params, expanded }
+    this.#call = new AskCallComponent(theme, this.#callParams)
+
+    const box = new Box(1, 1, (text) => theme.bg('toolPendingBg', text))
+    box.addChild(
+      new MouseRegion(this.#call, (event) =>
+        toggleExpanded(event, this.#call, this.#callParams),
+      ),
+    )
+    this.addChild(box)
   }
 }
 
+class DemoResultComponent extends Container {
+  #result: AskResultComponent
+  #resultParams: AskResultParams
+
+  constructor({
+    result,
+    expanded,
+    theme,
+  }: {
+    result: AgentToolResult<AskDetails>
+    expanded: boolean
+    theme: Theme
+  }) {
+    super()
+    this.#resultParams = { result, expanded }
+    this.#result = new AskResultComponent(theme, this.#resultParams)
+
+    const box = new Box(1, 1, (text) => theme.bg('toolSuccessBg', text))
+    box.addChild(
+      new MouseRegion(this.#result, (event) =>
+        toggleExpanded(event, this.#result, this.#resultParams),
+      ),
+    )
+    this.addChild(box)
+    const contentText = this.#buildContentTextBox(result, theme)
+    if (!contentText) return
+    this.addChild(contentText)
+  }
+
+  #buildContentTextBox(
+    result: AgentToolResult<AskDetails>,
+    theme: Theme,
+  ): Box | undefined {
+    const text = result.content
+      .filter((item) => item.type === 'text')
+      .map((item) => item.text)
+      .join('\n')
+    if (!text.trim()) return undefined
+    const box = new Box(0, 0, (text) => theme.bg('customMessageBg', theme.fg('customMessageText', text)))
+    box.addChild(new Text(text))
+    return box
+  }
+}
+
+const DEMO_ARGUMENTS = ['subagent'] as const
+type DemoArgument = (typeof DEMO_ARGUMENTS)[number]
+
+function isDemoArgument(value: string): value is DemoArgument {
+  return DEMO_ARGUMENTS.some((arg) => arg === value)
+}
+
 export function registerAskDemoCommand(pi: ExtensionAPI): void {
+  pi.registerEntryRenderer<DemoCallEntryData>(
+    DEMO_CALL_ENTRY_CUSTOM_TYPE,
+    (entry, { expanded }, theme) => {
+      if (!entry.data) return undefined
+      return new DemoCallComponent({ params: entry.data, expanded, theme })
+    },
+  )
+  pi.registerEntryRenderer<DemoResultEntryData>(
+    DEMO_RESULT_ENTRY_CUSTOM_TYPE,
+    (entry, { expanded }, theme) => {
+      if (!entry.data) return undefined
+      return new DemoResultComponent({
+        result: entry.data,
+        expanded,
+        theme,
+      })
+    },
+  )
   pi.registerCommand('ask-user-demo', {
     description:
       "Test ask_user_question tool UI component ('subagent' previews a subagent ask)",
+    getArgumentCompletions: (prefix) => {
+      const typed = prefix.trim().toLowerCase()
+      return DEMO_ARGUMENTS.filter((arg) => arg.startsWith(typed)).map(
+        (arg) => ({
+          value: arg,
+          label: arg,
+        }),
+      )
+    },
     handler: async (args, ctx) => {
       if (!isTuiOwnerSession(ctx)) {
         ctx.ui.notify('ask-user-demo requires a TUI session', 'warning')
         return
       }
-      await runAskUserDemo(
-        ctx,
-        pi.events,
-        pi,
-        args.trim().toLowerCase() === 'subagent',
-      )
+      const requested = args.trim().toLowerCase()
+      const subagent = isDemoArgument(requested)
+      await runAskUserDemo(ctx, pi.events, pi, DEMO_PARAMS, subagent)
     },
   })
 }

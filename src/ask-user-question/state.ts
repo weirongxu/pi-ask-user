@@ -4,50 +4,43 @@ import { Editor, type EditorTheme, type TUI } from '@earendil-works/pi-tui'
 import type {
   Draft,
   QuestionParamsSchema,
+  QuestionResult,
   QuestionSchema,
-  Result,
 } from './schema.js'
 import { buildAnswer } from './schema.js'
 
-export type Cursor = { questionIndex: number; optionIndex: number }
-
 export type QuestionSlot = {
   question: QuestionSchema
-  draft: Draft[]
-  otherCustomText: string | undefined
-  customEditor: Editor
-  noteEditors: Editor[]
+  draft: {
+    drafts: Draft[]
+    otherCheck: boolean
+    otherContent: string | undefined
+  }
+  editors: { other: Editor; notes: Editor[] }
   editingNoteIndex: number | null
+  optionIndex: number
 }
 
 export interface QuestionnaireState {
-  cursor: Cursor
+  questionIndex: number
   questions: QuestionSlot[]
   get curQuestion(): QuestionSlot
+  get focusedOptionIndex(): number
   get isFinished(): boolean
-  get result(): Result | null
+  get results(): QuestionResult[] | null
   get answeredIndices(): Set<number>
   toggleSelect(index: number): void
   enterOptionNote(index: number): void
   exitOptionNote(): void
   updateOptionNote(index: number, text: string): void
   commitOption(): void
-  commitOtherCustom(value: string): void
+  commitOtherContent(value: string): void
+  moveOption(delta: 1 | -1): void
   advance(): void
   requestRender(): void
   getFocusedPreview(): { preview: string; label: string } | null
   switchTab(direction: 'next' | 'prev'): void
   cancel(): void
-}
-
-function normalizeQuestions(
-  questions: QuestionParamsSchema['questions'],
-): QuestionParamsSchema['questions'] {
-  return questions.map((q) =>
-    q.options[q.options.length - 1]?.isOther !== true
-      ? { ...q, options: [...q.options, { label: 'Other:', isOther: true }] }
-      : q,
-  )
 }
 
 function createEditorTheme(theme: Theme): EditorTheme {
@@ -64,9 +57,8 @@ function createEditorTheme(theme: Theme): EditorTheme {
 }
 
 function createDraft(options: QuestionSchema['options']): Draft[] {
-  return options.map((o) => ({
-    check: false,
-    isOther: o.isOther === true,
+  return options.map(() => ({
+    checked: false,
   }))
 }
 
@@ -74,14 +66,14 @@ function buildSlots(
   questions: QuestionParamsSchema['questions'],
   tui: TUI,
   editorTheme: EditorTheme,
-  onSubmitCustom: (value: string) => void,
+  onSubmitOtherContent: (value: string) => void,
   onSubmitNote: (index: number, value: string) => void,
 ): QuestionSlot[] {
   return questions.map((question) => {
-    const customEditor = new Editor(tui, editorTheme)
-    const draft = createDraft(question.options)
-    const noteEditors = draft.map(() => new Editor(tui, editorTheme))
-    customEditor.onSubmit = onSubmitCustom
+    const drafts = createDraft(question.options)
+    const otherEditor = new Editor(tui, editorTheme)
+    const noteEditors = drafts.map(() => new Editor(tui, editorTheme))
+    otherEditor.onSubmit = onSubmitOtherContent
     noteEditors.forEach((editor, i) => {
       editor.onSubmit = (value) => {
         onSubmitNote(i, value)
@@ -89,11 +81,14 @@ function buildSlots(
     })
     return {
       question,
-      draft,
-      otherCustomText: undefined,
-      customEditor,
-      noteEditors,
+      draft: {
+        drafts,
+        otherCheck: false,
+        otherContent: undefined,
+      },
+      editors: { other: otherEditor, notes: noteEditors },
       editingNoteIndex: null,
+      optionIndex: 0,
     }
   })
 }
@@ -106,38 +101,40 @@ export function createQuestionnaireState(args: {
   const { params, theme, tui } = args
 
   let isFinished = false
-  let result: Result | null = null
-  const cursor: Cursor = { questionIndex: 0, optionIndex: 0 }
-  const normalizedQuestions = normalizeQuestions(params.questions)
+  let results: QuestionResult[] | null = null
   const editorTheme = createEditorTheme(theme)
 
-  const finish = (r: Result | null): void => {
+  const finish = (r: QuestionResult[] | null): void => {
     if (isFinished) return
     isFinished = true
-    result = r
+    results = r
   }
 
   const state: QuestionnaireState = {
-    cursor,
+    questionIndex: 0,
     questions: [],
     get curQuestion() {
-      const slot = this.questions[cursor.questionIndex]
+      const slot = this.questions[this.questionIndex]
       if (!slot) throw new Error('internal: question index out of range')
       return slot
+    },
+    get focusedOptionIndex() {
+      return this.curQuestion.optionIndex
     },
     get isFinished() {
       return isFinished
     },
-    get result() {
+    get results() {
       if (!isFinished) throw new Error('internal: questionnaire not finished')
-      return result
+      return results
     },
     get answeredIndices() {
       const result = new Set<number>()
       this.questions.forEach((slot, i) => {
         if (
-          slot.draft.some((d) => d.check) ||
-          slot.otherCustomText !== undefined
+          slot.draft.drafts.some((d) => d.checked) ||
+          slot.draft.otherCheck ||
+          slot.draft.otherContent !== undefined
         ) {
           result.add(i)
         }
@@ -146,22 +143,22 @@ export function createQuestionnaireState(args: {
     },
     toggleSelect(index: number) {
       const slot = this.curQuestion
-      const draftItem = slot.draft[index]
+      const draftItem = slot.draft.drafts[index]
       if (!draftItem) return
       if (slot.question.multiSelect) {
-        draftItem.check = !draftItem.check
+        draftItem.checked = !draftItem.checked
       } else {
-        slot.draft.forEach((d, i) => {
-          d.check = i === index
+        slot.draft.drafts.forEach((d, i) => {
+          d.checked = i === index
         })
       }
       this.requestRender()
     },
     enterOptionNote(index: number) {
       const slot = this.curQuestion
-      const draftItem = slot.draft[index]
+      const draftItem = slot.draft.drafts[index]
       if (!draftItem) return
-      if (!draftItem.check) this.toggleSelect(index)
+      if (!draftItem.checked) this.toggleSelect(index)
       slot.editingNoteIndex = index
       this.requestRender()
     },
@@ -169,7 +166,7 @@ export function createQuestionnaireState(args: {
       const slot = this.curQuestion
       const index = slot.editingNoteIndex
       if (index !== null) {
-        const editor = slot.noteEditors[index]
+        const editor = slot.editors.notes[index]
         if (editor) editor.onSubmit?.(editor.getText())
       }
       slot.editingNoteIndex = null
@@ -177,39 +174,41 @@ export function createQuestionnaireState(args: {
     },
     updateOptionNote(index: number, text: string) {
       const slot = this.curQuestion
-      const draftItem = slot.draft[index]
+      const draftItem = slot.draft.drafts[index]
       if (!draftItem) return
       draftItem.note = text.trim() || undefined
     },
     commitOption() {
       const slot = this.curQuestion
-      if (!slot.question.multiSelect) {
-        slot.draft.forEach((d, i) => {
-          d.check = i === cursor.optionIndex
+      if (
+        !slot.question.multiSelect &&
+        slot.optionIndex < slot.draft.drafts.length
+      ) {
+        slot.draft.drafts.forEach((d, i) => {
+          d.checked = i === slot.optionIndex
         })
-      } else {
-        const otherDraft = slot.draft.find((d) => d.isOther)
-        if (otherDraft) otherDraft.check = false
       }
-      slot.otherCustomText = undefined
+      slot.draft.otherCheck = false
+      slot.draft.otherContent = undefined
       this.advance()
     },
-    commitOtherCustom(value: string) {
+    commitOtherContent(value: string) {
       const trimmed = value.trim()
       if (!trimmed) return
       const slot = this.curQuestion
-      const q = slot.question
-      const otherIndex = slot.draft.findIndex((d) => d.isOther)
-      slot.otherCustomText = trimmed
-      if (!q.multiSelect) {
-        slot.draft.forEach((d, i) => {
-          d.check = i === otherIndex
+      slot.draft.otherContent = trimmed
+      slot.draft.otherCheck = true
+      if (!slot.question.multiSelect) {
+        slot.draft.drafts.forEach((d) => {
+          d.checked = false
         })
-      } else {
-        const otherDraft = slot.draft[otherIndex]
-        if (otherDraft) otherDraft.check = true
       }
       this.advance()
+    },
+    moveOption(delta: 1 | -1) {
+      const slot = this.curQuestion
+      const count = slot.question.options.length + 1
+      slot.optionIndex = (slot.optionIndex + delta + count) % count
     },
     advance() {
       const answered = this.answeredIndices
@@ -217,50 +216,45 @@ export function createQuestionnaireState(args: {
         (_, i) => !answered.has(i),
       )
       if (unansweredIndex !== -1) {
-        cursor.questionIndex = unansweredIndex
-        cursor.optionIndex = 0
+        this.questionIndex = unansweredIndex
         this.requestRender()
         return
       }
-      cursor.questionIndex += 1
-      cursor.optionIndex = 0
-      if (cursor.questionIndex >= this.questions.length) {
-        finish({
-          results: this.questions.map((s) => ({
+      this.questionIndex += 1
+      if (this.questionIndex >= this.questions.length) {
+        finish(
+          this.questions.map((s) => ({
             question: s.question,
-            answer: buildAnswer(s.draft, s.otherCustomText),
+            answer: buildAnswer({
+              drafts: s.draft.drafts,
+              options: s.question.options,
+              otherContent: s.draft.otherContent,
+            }),
           })),
-          cancelled: false,
-        })
-      } else {
-        this.requestRender()
+        )
+        return
       }
+      this.requestRender()
     },
     requestRender() {
       if (isFinished) return
       tui.requestRender()
     },
     getFocusedPreview() {
-      const slot = this.questions[this.cursor.questionIndex]
+      const slot = this.questions[this.questionIndex]
       if (!slot) return null
       const q = slot.question
-      const opt = q.options[this.cursor.optionIndex]
+      const opt = q.options[slot.optionIndex]
       if (!opt || typeof opt.preview !== 'string') return null
       return { preview: opt.preview, label: opt.label }
     },
     switchTab(direction: 'next' | 'prev') {
       const count = this.questions.length
       if (count <= 1) return
-      cursor.questionIndex =
+      this.questionIndex =
         direction === 'next'
-          ? (cursor.questionIndex + 1) % count
-          : (cursor.questionIndex - 1 + count) % count
-      const slot = this.curQuestion
-      const selectedIndex = slot.draft.findIndex((d) => d.check)
-      cursor.optionIndex =
-        slot.question.multiSelect === false && selectedIndex >= 0
-          ? selectedIndex
-          : 0
+          ? (this.questionIndex + 1) % count
+          : (this.questionIndex - 1 + count) % count
       this.requestRender()
     },
     cancel() {
@@ -269,11 +263,11 @@ export function createQuestionnaireState(args: {
   }
 
   state.questions = buildSlots(
-    normalizedQuestions,
+    params.questions,
     tui,
     editorTheme,
     (value) => {
-      state.commitOtherCustom(value)
+      state.commitOtherContent(value)
     },
     (index, value) => {
       state.updateOptionNote(index, value)

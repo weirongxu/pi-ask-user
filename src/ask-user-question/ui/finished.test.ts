@@ -39,7 +39,11 @@ const params: QuestionParamsSchema = {
     {
       question: 'Pick one',
       header: 'Tab A',
-      options: [{ label: 'A' }, { label: 'B' }],
+      multiSelect: false,
+      options: [
+        { label: 'A', description: 'first option' },
+        { label: 'B', description: 'second option' },
+      ],
     },
   ],
 }

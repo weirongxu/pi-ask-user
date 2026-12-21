@@ -5,7 +5,7 @@ import type {
 import { E_CANCELED, Mutex } from 'async-mutex'
 
 import { getConfigurationState } from './config.js'
-import type { QuestionParamsSchema, Result } from './schema.js'
+import type { QuestionParamsSchema, QuestionResult } from './schema.js'
 import { runQuestionnaire } from './ui/index.js'
 
 export type Owner = {
@@ -13,8 +13,8 @@ export type Owner = {
   ask(
     id: string,
     params: QuestionParamsSchema,
-    opts: { subagent: boolean },
-  ): Promise<Result | null>
+    askCtx: ExtensionContext,
+  ): Promise<QuestionResult[] | null>
 }
 
 // NOTE: main and subagent sessions share one extension module instance, so this
@@ -25,12 +25,25 @@ export function isTuiOwnerSession(ctx: ExtensionContext): boolean {
   return ctx.mode === 'tui' && ctx.hasUI
 }
 
+// NOTE: asks from any session other than the owner (the TUI coordinator)
+// come from a subagent and are labelled as such in the UI.
+function isSubagentSession(
+  ownerSessionId: string,
+  ctx: ExtensionContext,
+): boolean {
+  return ownerSessionId !== ctx.sessionManager.getSessionId()
+}
+
 export function getOwner(): Owner | undefined {
   return owner
 }
 
-export function setOwner(o: Owner | undefined): void {
-  owner = o
+export function claimOwner(pi: ExtensionAPI, ctx: ExtensionContext): void {
+  if (isTuiOwnerSession(ctx)) owner = createOwner(pi, ctx)
+}
+
+export function releaseOwner(sessionId: string): void {
+  if (owner?.sessionId === sessionId) owner = undefined
 }
 
 // NOTE: bindExtensions guarantees session_start fires before any tool execute
@@ -45,8 +58,9 @@ export function createOwner(pi: ExtensionAPI, ctx: ExtensionContext): Owner {
   const runAsk = async (
     id: string,
     params: QuestionParamsSchema,
-    opts: { subagent: boolean },
+    askCtx: ExtensionContext,
   ) => {
+    const subagent = isSubagentSession(sessionId, askCtx)
     ctx.ui.setWorkingVisible(false)
     try {
       return await runQuestionnaire({
@@ -56,18 +70,20 @@ export function createOwner(pi: ExtensionAPI, ctx: ExtensionContext): Owner {
         mode: getConfigurationState().configuration.mode,
         params,
         pi,
-        subagent: opts.subagent,
+        subagent,
       })
     } finally {
       ctx.ui.setWorkingVisible(true)
     }
   }
 
+  const sessionId = ctx.sessionManager.getSessionId()
+
   return {
-    sessionId: ctx.sessionManager.getSessionId(),
-    ask: (id, params, opts) =>
+    sessionId,
+    ask: (id, params, askCtx) =>
       mutex
-        .runExclusive(() => runAsk(id, params, opts))
+        .runExclusive(() => runAsk(id, params, askCtx))
         .catch((error: unknown) => {
           if (error === E_CANCELED) return null
           throw error

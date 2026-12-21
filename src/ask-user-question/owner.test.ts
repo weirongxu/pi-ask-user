@@ -5,7 +5,7 @@ import type {
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createOwner } from './owner.js'
-import type { QuestionParamsSchema, Result } from './schema.js'
+import type { QuestionParamsSchema, QuestionResult } from './schema.js'
 import { runQuestionnaire } from './ui/index.js'
 
 vi.mock('./ui/index.js', () => ({
@@ -15,24 +15,28 @@ vi.mock('./ui/index.js', () => ({
 const question = {
   question: 'Pick one',
   header: 'Tab',
-  options: [{ label: 'a' }, { label: 'b' }],
+  multiSelect: false,
+  options: [
+    { label: 'a', description: 'first option' },
+    { label: 'b', description: 'second option' },
+  ],
 }
 
 const params: QuestionParamsSchema = { questions: [question] }
 
-function makeResult(): Result {
-  return {
-    results: [
-      {
-        question,
-        answer: {
-          otherCustomText: undefined,
-          selected: [{ checked: true }, { checked: false }],
-        },
+function makeResult(): QuestionResult[] {
+  return [
+    {
+      question,
+      answer: {
+        otherContent: undefined,
+        selected: [
+          { label: 'a', checked: true },
+          { label: 'b', checked: false },
+        ],
       },
-    ],
-    cancelled: false,
-  }
+    },
+  ]
 }
 
 function makeSetup() {
@@ -64,6 +68,7 @@ function makeSetup() {
   const ask = vi.mocked(runQuestionnaire)
   return {
     owner,
+    ctx,
     setWorkingVisible,
     ask,
     shutdown: () => {
@@ -80,17 +85,17 @@ describe('createOwner ask serialization', () => {
   })
 
   it('runs concurrent asks strictly FIFO with non-interleaved start/end', async () => {
-    const { owner, ask, setWorkingVisible: workingVisible } = makeSetup()
+    const { owner, ask, setWorkingVisible: workingVisible, ctx } = makeSetup()
     const first = makeResult()
     const second = makeResult()
-    const releaseFirst = Promise.withResolvers<Result | null>()
+    const releaseFirst = Promise.withResolvers<QuestionResult[] | null>()
     ask.mockImplementationOnce(async () => {
       return releaseFirst.promise
     })
     ask.mockImplementationOnce(async () => second)
 
-    const p1 = owner.ask('call-1', params, { subagent: false })
-    const p2 = owner.ask('call-2', params, { subagent: false })
+    const p1 = owner.ask('call-1', params, ctx)
+    const p2 = owner.ask('call-2', params, ctx)
     await vi.waitFor(() => {
       expect(ask).toHaveBeenCalledTimes(1)
     })
@@ -113,11 +118,11 @@ describe('createOwner ask serialization', () => {
   })
 
   it('resolves null for a queued ask when the session shuts down, without rendering it', async () => {
-    const { owner, ask, shutdown } = makeSetup()
+    const { owner, ask, shutdown, ctx } = makeSetup()
     ask.mockImplementation(async () => makeResult())
 
-    const p1 = owner.ask('call-1', params, { subagent: false })
-    const p2 = owner.ask('call-2', params, { subagent: false })
+    const p1 = owner.ask('call-1', params, ctx)
+    const p2 = owner.ask('call-2', params, ctx)
     shutdown()
 
     await expect(p2).resolves.toBeNull()
@@ -126,13 +131,13 @@ describe('createOwner ask serialization', () => {
   })
 
   it('keeps the queue running when a questionnaire rejects', async () => {
-    const { owner, ask } = makeSetup()
+    const { owner, ask, ctx } = makeSetup()
     ask.mockRejectedValueOnce(new Error('boom'))
     const second = makeResult()
     ask.mockImplementationOnce(async () => second)
 
-    const p1 = owner.ask('call-1', params, { subagent: false })
-    const p2 = owner.ask('call-2', params, { subagent: false })
+    const p1 = owner.ask('call-1', params, ctx)
+    const p2 = owner.ask('call-2', params, ctx)
 
     await expect(p1).rejects.toThrow('boom')
     await expect(p2).resolves.toBe(second)
@@ -140,7 +145,7 @@ describe('createOwner ask serialization', () => {
   })
 
   it('rejects and keeps the queue running when setWorkingVisible throws on the first ask', async () => {
-    const { owner, ask, setWorkingVisible: workingVisible } = makeSetup()
+    const { owner, ask, setWorkingVisible: workingVisible, ctx } = makeSetup()
     let calls = 0
     workingVisible.mockImplementation(() => {
       calls += 1
@@ -149,8 +154,8 @@ describe('createOwner ask serialization', () => {
     const second = makeResult()
     ask.mockResolvedValue(second)
 
-    const p1 = owner.ask('call-1', params, { subagent: false })
-    const p2 = owner.ask('call-2', params, { subagent: false })
+    const p1 = owner.ask('call-1', params, ctx)
+    const p2 = owner.ask('call-2', params, ctx)
 
     await expect(p1).rejects.toThrow('ui boom')
     await expect(p2).resolves.toBe(second)
@@ -159,7 +164,7 @@ describe('createOwner ask serialization', () => {
   })
 
   it('rejects and keeps the queue running when setWorkingVisible throws on completion', async () => {
-    const { owner, ask, setWorkingVisible: workingVisible } = makeSetup()
+    const { owner, ask, setWorkingVisible: workingVisible, ctx } = makeSetup()
     let calls = 0
     workingVisible.mockImplementation(() => {
       calls += 1
@@ -168,8 +173,8 @@ describe('createOwner ask serialization', () => {
     const second = makeResult()
     ask.mockResolvedValue(second)
 
-    const p1 = owner.ask('call-1', params, { subagent: false })
-    const p2 = owner.ask('call-2', params, { subagent: false })
+    const p1 = owner.ask('call-1', params, ctx)
+    const p2 = owner.ask('call-2', params, ctx)
 
     await expect(p1).rejects.toThrow('ui boom')
     await expect(p2).resolves.toBe(second)

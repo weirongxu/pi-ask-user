@@ -1,6 +1,6 @@
 import { type Editor, Key, matchesKey } from '@earendil-works/pi-tui'
 
-import type { QuestionParamsSchema, Result } from '../schema.js'
+import type { QuestionParamsSchema, QuestionResult } from '../schema.js'
 import type { QuestionnaireState } from '../state.js'
 import type { QuestionnairePreviewPane } from './preview-pane.js'
 import type { QuestionPaneComponent } from './question-pane.js'
@@ -23,7 +23,7 @@ export class QuestionnaireInputHandler {
   private readonly params: QuestionParamsSchema
   private readonly questionPane: QuestionPaneComponent
   private readonly previewPane: QuestionnairePreviewPane
-  private readonly onFinish: (r: Result | null) => void
+  private readonly onFinish: (r: QuestionResult[] | null) => void
   private finishedNotified = false
 
   constructor({
@@ -37,7 +37,7 @@ export class QuestionnaireInputHandler {
     params: QuestionParamsSchema
     questionPane: QuestionPaneComponent
     previewPane: QuestionnairePreviewPane
-    onFinish: (r: Result | null) => void
+    onFinish: (r: QuestionResult[] | null) => void
   }) {
     this.state = state
     this.params = params
@@ -55,14 +55,13 @@ export class QuestionnaireInputHandler {
   private notifyFinished(): void {
     if (this.finishedNotified || !this.state.isFinished) return
     this.finishedNotified = true
-    this.onFinish(this.state.result)
+    this.onFinish(this.state.results)
   }
 
   private dispatchInput = (data: string): void => {
     const { state } = this
     const q = state.curQuestion.question
-    const option = q.options[state.cursor.optionIndex]
-    const isOtherOption = option?.isOther === true
+    const isOtherOption = state.focusedOptionIndex === q.options.length
     const isEditingNote = state.curQuestion.editingNoteIndex !== null
 
     if (isEditingNote) {
@@ -116,7 +115,7 @@ export class QuestionnaireInputHandler {
     const noteIndex = slot.editingNoteIndex
     if (noteIndex === null) return false
 
-    const editor = slot.noteEditors[noteIndex]
+    const editor = slot.editors.notes[noteIndex]
     if (!editor) return false
 
     if (matchesKey(data, Key.escape)) {
@@ -145,7 +144,7 @@ export class QuestionnaireInputHandler {
   private handleOtherOptionInput(data: string): boolean {
     const { state, params } = this
     const q = state.curQuestion.question
-    const editor = state.curQuestion.customEditor
+    const editor = state.curQuestion.editors.other
     const isOtherNextTab = matchesKey(data, Key.tab)
     const isOtherPrevTab = matchesKey(data, 'shift+tab')
 
@@ -197,8 +196,8 @@ export class QuestionnaireInputHandler {
     if (matchesKey(data, Key.enter)) {
       const text = editor.getText()
       if (text.trim().length > 0) {
-        state.commitOtherCustom(text)
-      } else if (q.multiSelect === true) {
+        state.commitOtherContent(text)
+      } else if (q.multiSelect) {
         state.commitOption()
       }
       return true
@@ -232,12 +231,12 @@ export class QuestionnaireInputHandler {
     }
 
     if (matchesKey(data, Key.space)) {
-      state.toggleSelect(state.cursor.optionIndex)
+      state.toggleSelect(state.focusedOptionIndex)
       return true
     }
 
     if (matchesKey(data, 'n')) {
-      state.enterOptionNote(state.cursor.optionIndex)
+      state.enterOptionNote(state.focusedOptionIndex)
       return true
     }
 
@@ -290,11 +289,8 @@ export class QuestionnaireInputHandler {
 
   // Move option focus by -1/+1 with wrap-around, then refresh UI.
   private moveOption(delta: 1 | -1): void {
-    const { state } = this
-    const count = state.curQuestion.question.options.length
-    state.cursor.optionIndex =
-      (state.cursor.optionIndex + delta + count) % count
+    this.state.moveOption(delta)
     this.resetScrolls()
-    state.requestRender()
+    this.state.requestRender()
   }
 }

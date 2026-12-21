@@ -2,7 +2,7 @@ import type { CustomEntry } from '@earendil-works/pi-coding-agent'
 import type { ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { QuestionParamsSchema, Result } from '../schema.js'
+import type { QuestionParamsSchema, QuestionResult } from '../schema.js'
 import {
   EVENT_KEY_UI_END,
   EVENT_KEY_UI_START,
@@ -43,7 +43,7 @@ vi.mock('./component.js', () => ({
 vi.mock('../state.js', () => ({
   createQuestionnaireState: () => ({
     questions: [],
-    cursor: { questionIndex: 0, optionIndex: 0 },
+    questionIndex: 0,
   }),
 }))
 
@@ -52,12 +52,16 @@ const params: QuestionParamsSchema = {
     {
       question: 'Pick one',
       header: 'Tab',
-      options: [{ label: 'a' }, { label: 'b' }],
+      multiSelect: false,
+      options: [
+        { label: 'a', description: 'first option' },
+        { label: 'b', description: 'second option' },
+      ],
     },
   ],
 }
 
-const sentinel: Result = { results: [], cancelled: false }
+const sentinel: QuestionResult[] = []
 
 beforeEach(() => {
   mocks.lastOnFinish = undefined
@@ -180,7 +184,7 @@ async function ask(input: {
   mode: 'widget' | 'custom' | 'overlay' | 'inline'
   id?: string
   pi?: Parameters<typeof runQuestionnaire>[0]['pi']
-}): Promise<Result | null> {
+}): Promise<QuestionResult[] | null> {
   return await runQuestionnaire({
     ctx: input.ctx,
     events: input.events ?? { emit: vi.fn(), on: vi.fn(() => () => {}) },
@@ -274,7 +278,7 @@ describe('runQuestionnaire event contract', () => {
           _tui: unknown,
           _theme: unknown,
           _kb: unknown,
-          done: (r: Result | null) => void,
+          done: (r: QuestionResult[] | null) => void,
         ) => unknown
       )(null, null, null, () => {})
       // Simulate the keypress that settles the questionnaire.
@@ -309,7 +313,7 @@ describe('runQuestionnaire event contract', () => {
           _tui: unknown,
           _theme: unknown,
           _kb: unknown,
-          done: (r: Result | null) => void,
+          done: (r: QuestionResult[] | null) => void,
         ) => unknown
       )(null, null, null, () => {})
       mocks.lastOnFinish?.(sentinel)
@@ -335,7 +339,7 @@ describe('runQuestionnaire event contract', () => {
           _tui: unknown,
           _theme: unknown,
           _kb: unknown,
-          done: (r: Result | null) => void,
+          done: (r: QuestionResult[] | null) => void,
         ) => unknown
       )(null, null, null, () => {})
       mocks.lastOnFinish?.(sentinel)
@@ -426,7 +430,7 @@ describe('runQuestionnaire inline mode', () => {
       tui: unknown,
       theme: unknown,
       kb: unknown,
-      done: (r: Result | null) => void,
+      done: (r: QuestionResult[] | null) => void,
     ) => unknown,
     { overlay?: boolean } | undefined,
   ]
