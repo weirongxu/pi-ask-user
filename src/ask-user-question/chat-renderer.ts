@@ -150,7 +150,7 @@ export class AskCallComponent extends AskComponent {
 
   protected lines(_width: number): string[] {
     return [
-      `${this.theme.fg('toolTitle', this.theme.bold('ASK USER QUESTION'))} ${this.theme.fg('muted', `(${this.#params.questions.length})`)}`,
+      `${this.theme.fg('toolTitle', this.theme.bold('ASK USER QUESTION'))} ${this.theme.fg('muted', `(${this.#params.questions.length}) · call`)}`,
     ]
   }
 }

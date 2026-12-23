@@ -100,14 +100,14 @@ function render(comp: AskCallComponent | AskResultComponent): string {
 describe('AskCallComponent', () => {
   it('renders a single title line with the question count', () => {
     const comp = new AskCallComponent(theme, params)
-    expect(render(comp)).toBe('ASK USER QUESTION (2)')
+    expect(render(comp)).toBe('ASK USER QUESTION (2) · call')
   })
 
   it('renders a single question count', () => {
     const comp = new AskCallComponent(theme, {
       questions: [question1],
     })
-    expect(render(comp)).toBe('ASK USER QUESTION (1)')
+    expect(render(comp)).toBe('ASK USER QUESTION (1) · call')
   })
 
   it('is idempotent when reuse with same params is called twice', () => {
@@ -297,10 +297,10 @@ describe('AskCallComponent args handling', () => {
   it('reuse is idempotent for equal args and updates changed args', () => {
     const comp = new AskCallComponent(theme, params)
     comp.reuse(params)
-    expect(render(comp)).toBe('ASK USER QUESTION (2)')
+    expect(render(comp)).toBe('ASK USER QUESTION (2) · call')
     const single: QuestionParamsSchema = { questions: [question1] }
     comp.reuse(single)
-    expect(render(comp)).toBe('ASK USER QUESTION (1)')
+    expect(render(comp)).toBe('ASK USER QUESTION (1) · call')
   })
 })
 
