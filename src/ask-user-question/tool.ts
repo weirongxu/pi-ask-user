@@ -92,18 +92,22 @@ export function createAskUserTool() {
         return new Text(theme.fg('warning', '(invalid arguments)'), 0, 0)
       }
       if (ctx.lastComponent instanceof AskCallComponent) {
-        ctx.lastComponent.reuse({ args, expanded: ctx.expanded })
+        ctx.lastComponent.reuse(args)
         return ctx.lastComponent
       }
-      return new AskCallComponent(theme, { args, expanded: ctx.expanded })
+      return new AskCallComponent(theme, args)
     },
 
     renderResult(result, opts, theme, ctx) {
+      const params = Value.Check(QuestionParamsSchema, ctx.args)
+        ? ctx.args
+        : undefined
       if (ctx.lastComponent instanceof AskResultComponent) {
-        ctx.lastComponent.reuse({ result, expanded: opts.expanded })
+        ctx.lastComponent.reuse({ result, expanded: opts.expanded, params })
         return ctx.lastComponent
       }
       return new AskResultComponent(theme, {
+        params,
         result,
         expanded: opts.expanded,
       })

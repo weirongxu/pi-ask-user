@@ -1,16 +1,15 @@
 import type { AgentToolResult } from '@earendil-works/pi-coding-agent'
 import type { Theme } from '@earendil-works/pi-coding-agent'
-import { Container, Text } from '@earendil-works/pi-tui'
+import { Text, type Component } from '@earendil-works/pi-tui'
 
 import { flattenToSingleLine, truncateText } from '../utils/text.js'
 import { wrapPrefixed } from '../utils/tui.js'
 import { QuestionRender } from './render-utils.js'
-import {
-  type Answer,
-  type AnswerSelection,
-  type QuestionSchema,
-  type QuestionParamsSchema,
-  type QuestionResult,
+import type {
+  Answer,
+  QuestionParamsSchema,
+  QuestionResult,
+  QuestionSchema,
 } from './schema.js'
 import type { AskDetails } from './tool.js'
 
@@ -26,6 +25,21 @@ export function answerInline({ answer }: { answer: Answer }): string {
   return flattenToSingleLine(parts.join(', '))
 }
 
+function renderContent({
+  content,
+  theme,
+}: {
+  content: AgentToolResult<AskDetails>['content']
+  theme: Theme
+}): string[] {
+  const lines: string[] = []
+  for (const item of content) {
+    if (item.type === 'text') lines.push(flattenToSingleLine(item.text))
+  }
+  if (lines.length === 0) lines.push('(no content)')
+  return lines.map((line) => theme.fg('warning', line))
+}
+
 function buildPendingResults({
   questions,
 }: {
@@ -33,10 +47,10 @@ function buildPendingResults({
 }): QuestionResult[] {
   const results: QuestionResult[] = []
   for (const question of questions) {
-    const selected: AnswerSelection[] = []
-    for (const option of question.options) {
-      selected.push({ label: option.label, checked: false })
-    }
+    const selected = question.options.map((option) => ({
+      label: option.label,
+      checked: false,
+    }))
     results.push({ question, answer: { otherContent: undefined, selected } })
   }
   return results
@@ -62,99 +76,87 @@ function renderAsk({
       )
     }
     return lines
-  } else {
-    const lines: string[] = []
-    for (const { question, answer } of results) {
-      const qr = new QuestionRender(theme, question)
-      lines.push(
-        qr.questionHeader(),
-        ...wrapPrefixed('', qr.questionTitle(), width),
-      )
-      for (const [j, sel] of answer.selected.entries()) {
-        lines.push(
-          ...wrapPrefixed(
-            `  ${qr.glyph(sel.checked)} `,
-            qr.optionLabel(j, false),
-            width,
-          ),
-          ...qr.optionDescription(j, width),
-          ...qr.optionNote(sel.note, width),
-        )
-      }
-      if (answer.otherContent !== undefined) {
-        lines.push(...qr.optionOther(answer.otherContent, width))
-      }
-    }
-    return lines
   }
+  const lines: string[] = []
+  for (const { question, answer } of results) {
+    const qr = new QuestionRender(theme, question)
+    lines.push(
+      qr.questionHeader(),
+      ...wrapPrefixed('', qr.questionTitle(), width),
+    )
+    for (const [j, sel] of answer.selected.entries()) {
+      lines.push(
+        ...wrapPrefixed(
+          `  ${qr.glyph(sel.checked)} `,
+          qr.optionLabel(j, false),
+          width,
+        ),
+        ...qr.optionDescription(j, width),
+        ...qr.optionNote(sel.note, width),
+      )
+    }
+    if (answer.otherContent !== undefined) {
+      lines.push(...qr.optionOther(answer.otherContent, width))
+    }
+  }
+  return lines
 }
 
-abstract class AskComponent extends Container {
+abstract class AskComponent implements Component {
   protected theme: Theme
   #width = 0
+  #text: Text
 
   constructor(theme: Theme) {
-    super()
     this.theme = theme
+    this.#text = new Text('', 0, 0)
   }
 
-  override render(width: number): string[] {
+  render(width: number): string[] {
     if (width !== this.#width) {
       this.#width = width
       this.rebuild()
     }
-    return super.render(width)
+    return this.#text.render(width)
+  }
+
+  invalidate(): void {
+    this.#width = 0
   }
 
   rebuild(): void {
-    this.clear()
     const raw = this.lines(this.#width)
     // Width 0 means "not rendered yet"; skip truncation.
     const lines =
       this.#width > 0 ? raw.map((line) => truncateText(line, this.#width)) : raw
-    this.addChild(new Text(lines.join('\n'), 0, 0))
+    this.#text.setText(lines.join('\n'))
   }
 
   protected abstract lines(width: number): string[]
 }
 
-export interface AskParams {
-  args: QuestionParamsSchema
-  expanded: boolean
-}
-
 export class AskCallComponent extends AskComponent {
-  #params: AskParams
+  #params: QuestionParamsSchema
 
-  constructor(theme: Theme, askParams: AskParams) {
+  constructor(theme: Theme, params: QuestionParamsSchema) {
     super(theme)
-    this.#params = askParams
-    this.rebuild()
+    this.#params = params
   }
 
-  reuse(params: AskParams): void {
+  reuse(params: QuestionParamsSchema): void {
     this.#params = params
     this.rebuild()
   }
 
-  protected lines(width: number): string[] {
-    if (this.#params.expanded) {
-      return renderAsk({
-        results: buildPendingResults({
-          questions: this.#params.args.questions,
-        }),
-        expanded: true,
-        theme: this.theme,
-        width,
-      })
-    }
+  protected lines(_width: number): string[] {
     return [
-      `${this.theme.fg('toolTitle', this.theme.bold('ASK USER QUESTION'))} ${this.theme.fg('muted', `(${this.#params.args.questions.length})`)}`,
+      `${this.theme.fg('toolTitle', this.theme.bold('ASK USER QUESTION'))} ${this.theme.fg('muted', `(${this.#params.questions.length})`)}`,
     ]
   }
 }
 
 export interface AskResultParams {
+  params?: QuestionParamsSchema
   result: AgentToolResult<AskDetails>
   expanded: boolean
 }
@@ -165,7 +167,6 @@ export class AskResultComponent extends AskComponent {
   constructor(theme: Theme, askParams: AskResultParams) {
     super(theme)
     this.#params = askParams
-    this.rebuild()
   }
 
   reuse(params: AskResultParams): void {
@@ -174,31 +175,30 @@ export class AskResultComponent extends AskComponent {
   }
 
   protected lines(width: number): string[] {
-    const { result, expanded } = this.#params
+    const { result, expanded, params } = this.#params
     const details = result.details
-    switch (details.kind) {
-      case 'cancelled':
-        return [this.theme.fg('warning', 'Cancelled')]
-      case 'error':
-        return [this.theme.fg('warning', details.message)]
-      case 'ok':
-        return renderAsk({
-          results: details.results,
-          expanded,
-          theme: this.theme,
-          width,
-        })
-      default:
-        return this.foreignLines()
+    if (details.kind === 'cancelled' && !expanded) {
+      return [this.theme.fg('warning', 'Cancelled')]
     }
-  }
 
-  private foreignLines(): string[] {
-    const lines: string[] = []
-    for (const item of this.#params.result.content) {
-      if (item.type === 'text') lines.push(flattenToSingleLine(item.text))
+    const normalizeResults = (): QuestionResult[] | undefined => {
+      switch (details.kind) {
+        case 'ok':
+          return details.results
+        case 'cancelled':
+          return params
+            ? buildPendingResults({ questions: params.questions })
+            : undefined
+        default:
+          return undefined
+      }
     }
-    if (lines.length === 0) lines.push('(no content)')
-    return lines.map((line) => this.theme.fg('warning', line))
+    const results = normalizeResults()
+    if (!results) {
+      if (details.kind === 'error')
+        return [this.theme.fg('warning', details.message)]
+      return renderContent({ content: result.content, theme: this.theme })
+    }
+    return renderAsk({ results, expanded, theme: this.theme, width })
   }
 }

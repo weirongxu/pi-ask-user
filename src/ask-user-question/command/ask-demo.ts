@@ -4,14 +4,15 @@ import type {
   Theme,
 } from '@earendil-works/pi-coding-agent'
 import type { ExtensionCommandContext } from '@earendil-works/pi-coding-agent'
-import { Box, Container, MouseRegion, Text } from '@earendil-works/pi-tui'
+import { Box, MouseRegion, Spacer } from '@earendil-works/pi-tui'
 import type { TuiMouseEvent } from '@earendil-works/pi-tui'
+import { type Static, Type } from 'typebox'
+import { Value } from 'typebox/value'
 
-import type { AskParams, AskResultParams } from '../chat-renderer.js'
 import { AskCallComponent, AskResultComponent } from '../chat-renderer.js'
 import { getConfigurationState } from '../config.js'
 import { isTuiOwnerSession } from '../owner.js'
-import type { QuestionParamsSchema } from '../schema.js'
+import { QuestionParamsSchema } from '../schema.js'
 import { toToolResult, type AskDetails } from '../tool.js'
 import { runQuestionnaire } from '../ui/index.js'
 
@@ -344,24 +345,28 @@ Changes remain in the current branch for later consideration.
   ],
 }
 
-const DEMO_CALL_ENTRY_CUSTOM_TYPE = 'ask-user-question-call'
 const DEMO_RESULT_ENTRY_CUSTOM_TYPE = 'ask-user-question-result'
 
-type DemoCallEntryData = QuestionParamsSchema
-type DemoResultEntryData = AgentToolResult<AskDetails>
-
-function appendDemoCallEntry(
-  pi: ExtensionAPI,
+const DemoResultEntrySchema = Type.Object({
   params: QuestionParamsSchema,
-): void {
-  pi.appendEntry<DemoCallEntryData>(DEMO_CALL_ENTRY_CUSTOM_TYPE, params)
-}
+  result: Type.Unsafe<AgentToolResult<AskDetails>>(Type.Unknown()),
+})
+type DemoResultEntryData = Static<typeof DemoResultEntrySchema>
 
 function appendDemoResultEntry(
   pi: ExtensionAPI,
-  result: AgentToolResult<AskDetails>,
+  {
+    params,
+    result,
+  }: {
+    params: QuestionParamsSchema
+    result: AgentToolResult<AskDetails>
+  },
 ): void {
-  pi.appendEntry<DemoResultEntryData>(DEMO_RESULT_ENTRY_CUSTOM_TYPE, result)
+  pi.appendEntry<DemoResultEntryData>(DEMO_RESULT_ENTRY_CUSTOM_TYPE, {
+    params,
+    result,
+  })
 }
 
 async function runAskUserDemo(
@@ -371,8 +376,6 @@ async function runAskUserDemo(
   params: QuestionParamsSchema,
   subagent: boolean,
 ): Promise<void> {
-  appendDemoCallEntry(pi, params)
-
   const results = await runQuestionnaire({
     ctx,
     events,
@@ -383,7 +386,8 @@ async function runAskUserDemo(
     subagent,
   })
 
-  appendDemoResultEntry(pi, toToolResult(results))
+  const result = toToolResult(results)
+  appendDemoResultEntry(pi, { params, result })
 }
 
 function toggleExpanded<P extends { expanded: boolean }>(
@@ -397,75 +401,42 @@ function toggleExpanded<P extends { expanded: boolean }>(
   return { handled: true }
 }
 
-class DemoCallComponent extends Container {
-  #call: AskCallComponent
-  #callParams: AskParams
-
-  constructor({
-    params,
-    expanded,
-    theme,
-  }: {
-    params: QuestionParamsSchema
-    expanded: boolean
-    theme: Theme
-  }) {
-    super()
-    this.#callParams = { args: params, expanded }
-    this.#call = new AskCallComponent(theme, this.#callParams)
-
-    const box = new Box(1, 1, (text) => theme.bg('toolPendingBg', text))
-    box.addChild(
-      new MouseRegion(this.#call, (event) =>
-        toggleExpanded(event, this.#call, this.#callParams),
-      ),
-    )
-    this.addChild(box)
+const settledToolBoxBgFn = (
+  theme: Theme,
+  result: AgentToolResult<AskDetails>,
+): ((text: string) => string) => {
+  switch (result.details.kind) {
+    case 'error':
+      return (text) => theme.bg('toolErrorBg', text)
+    case 'ok':
+    case 'cancelled':
+      return (text) => theme.bg('toolSuccessBg', text)
   }
 }
 
-class DemoResultComponent extends Container {
-  #result: AskResultComponent
-  #resultParams: AskResultParams
-
-  constructor({
-    result,
-    expanded,
-    theme,
-  }: {
-    result: AgentToolResult<AskDetails>
-    expanded: boolean
-    theme: Theme
-  }) {
-    super()
-    this.#resultParams = { result, expanded }
-    this.#result = new AskResultComponent(theme, this.#resultParams)
-
-    const box = new Box(1, 1, (text) => theme.bg('toolSuccessBg', text))
-    box.addChild(
-      new MouseRegion(this.#result, (event) =>
-        toggleExpanded(event, this.#result, this.#resultParams),
-      ),
-    )
-    this.addChild(box)
-    const contentText = this.#buildContentTextBox(result, theme)
-    if (!contentText) return
-    this.addChild(contentText)
-  }
-
-  #buildContentTextBox(
-    result: AgentToolResult<AskDetails>,
-    theme: Theme,
-  ): Box | undefined {
-    const text = result.content
-      .filter((item) => item.type === 'text')
-      .map((item) => item.text)
-      .join('\n')
-    if (!text.trim()) return undefined
-    const box = new Box(0, 0, (text) => theme.bg('customMessageBg', theme.fg('customMessageText', text)))
-    box.addChild(new Text(text))
-    return box
-  }
+function renderMergedResultBlock({
+  params,
+  result,
+  expanded,
+  theme,
+}: {
+  params: QuestionParamsSchema
+  result: AgentToolResult<AskDetails>
+  expanded: boolean
+  theme: Theme
+}): Box {
+  const resultParams = { params, result, expanded }
+  const callComponent = new AskCallComponent(theme, params)
+  const resultComponent = new AskResultComponent(theme, resultParams)
+  const box = new Box(1, 1, settledToolBoxBgFn(theme, result))
+  box.addChild(callComponent)
+  box.addChild(new Spacer(1))
+  box.addChild(
+    new MouseRegion(resultComponent, (event) =>
+      toggleExpanded(event, resultComponent, resultParams),
+    ),
+  )
+  return box
 }
 
 const DEMO_ARGUMENTS = ['subagent'] as const
@@ -476,22 +447,11 @@ function isDemoArgument(value: string): value is DemoArgument {
 }
 
 export function registerAskDemoCommand(pi: ExtensionAPI): void {
-  pi.registerEntryRenderer<DemoCallEntryData>(
-    DEMO_CALL_ENTRY_CUSTOM_TYPE,
-    (entry, { expanded }, theme) => {
-      if (!entry.data) return undefined
-      return new DemoCallComponent({ params: entry.data, expanded, theme })
-    },
-  )
   pi.registerEntryRenderer<DemoResultEntryData>(
     DEMO_RESULT_ENTRY_CUSTOM_TYPE,
     (entry, { expanded }, theme) => {
-      if (!entry.data) return undefined
-      return new DemoResultComponent({
-        result: entry.data,
-        expanded,
-        theme,
-      })
+      if (!Value.Check(DemoResultEntrySchema, entry.data)) return undefined
+      return renderMergedResultBlock({ ...entry.data, expanded, theme })
     },
   )
   pi.registerCommand('ask-user-demo', {
