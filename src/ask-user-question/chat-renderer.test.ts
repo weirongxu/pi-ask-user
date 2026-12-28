@@ -250,7 +250,7 @@ describe('AskResultComponent', () => {
 })
 
 describe('answerInline', () => {
-  it('joins selected labels and otherContent', () => {
+  it('appends note to selected label when withNotes is set', () => {
     expect(
       answerInline({
         answer: {
@@ -260,6 +260,22 @@ describe('answerInline', () => {
             { label: 'beta', checked: true },
           ],
         },
+        withNotes: true,
+      }),
+    ).toBe('alpha (Note: my note), beta, Other: my own words')
+  })
+
+  it('joins selected labels and otherContent, unaffected by notes', () => {
+    expect(
+      answerInline({
+        answer: {
+          otherContent: 'my own words',
+          selected: [
+            { label: 'alpha', checked: true, note: 'my note' },
+            { label: 'beta', checked: true },
+          ],
+        },
+        withNotes: false,
       }),
     ).toBe('alpha, beta, Other: my own words')
   })
@@ -274,6 +290,7 @@ describe('answerInline', () => {
             { label: 'beta', checked: false },
           ],
         },
+        withNotes: false,
       }),
     ).toBe('Other: freeform only')
   })
@@ -288,6 +305,7 @@ describe('answerInline', () => {
             { label: 'beta', checked: false },
           ],
         },
+        withNotes: false,
       }),
     ).toBe('')
   })

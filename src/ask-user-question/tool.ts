@@ -48,7 +48,7 @@ export function toToolResult(
         text: results
           .map(
             ({ question, answer }) =>
-              `${flattenToSingleLine(question.question)}: ${answerInline({ answer })}`,
+              `${flattenToSingleLine(question.question)}: ${answerInline({ answer, withNotes: true })}`,
           )
           .join('\n'),
       },

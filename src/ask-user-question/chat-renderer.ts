@@ -13,11 +13,15 @@ import type {
 } from './schema.js'
 import type { AskDetails } from './tool.js'
 
-export function answerInline({ answer }: { answer: Answer }): string {
+export function answerInline({ answer, withNotes }: { answer: Answer; withNotes: boolean }): string {
   const parts: string[] = []
   for (const sel of answer.selected) {
     if (!sel.checked) continue
-    parts.push(sel.label)
+    if (withNotes && sel.note) {
+      parts.push(`${sel.label} (Note: ${sel.note})`)
+    } else {
+      parts.push(sel.label)
+    }
   }
   if (answer.otherContent !== undefined) {
     parts.push(`Other: ${answer.otherContent}`)
@@ -72,7 +76,7 @@ function renderAsk({
     for (const { question, answer } of results) {
       const qr = new QuestionRender(theme, question)
       lines.push(
-        `${qr.glyph(true)} ${qr.questionHeader()}${theme.fg('muted', ': ')}${answerInline({ answer })}`,
+        `${qr.glyph(true)} ${qr.questionHeader()}${theme.fg('muted', ': ')}${answerInline({ answer, withNotes: false })}`,
       )
     }
     return lines
